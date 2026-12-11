@@ -25,6 +25,8 @@ export interface ReservationFacts {
   components: Record<string, bigint>;
   /** OTA host-only fee deducted from the payout (positive number). */
   otaHostFee: bigint;
+  /** Occupancy taxes included in the payout, which the manager must remit (0 when the OTA remits). */
+  taxesInPayout?: bigint;
   /** Payout amount the OTA reports for this reservation. */
   expectedPayout: bigint;
 }
@@ -54,7 +56,7 @@ function sortedComponents(c: Record<string, bigint>): Array<[string, bigint]> {
 export function computeCustodialSplit(f: ReservationFacts, terms: AgreementTerms): SplitResult {
   const comps = sortedComponents(f.components);
   const gross = comps.reduce((s, [, v]) => s + v, 0n);
-  const computedPayout = gross - f.otaHostFee;
+  const computedPayout = gross - f.otaHostFee + (f.taxesInPayout ?? 0n);
   if (computedPayout !== f.expectedPayout) throw new PayoutVariance(f.expectedPayout, computedPayout);
 
   const feeAlloc = allocate(f.otaHostFee, comps.map(([k, v]) => ({ key: k, weight: v })));
@@ -79,7 +81,7 @@ export function computeCustodialSplit(f: ReservationFacts, terms: AgreementTerms
   const ownerGross = rows.filter((r) => r.beneficiary === "OWNER").reduce((s, r) => s + r.gross, 0n);
   const ownerFee = rows.reduce((s, r) => s + feeBorneByOwner(r), 0n);
   const ownerNet = ownerGross - ownerFee - commission;
-  const managerNet = f.expectedPayout - ownerNet;
+  const managerNet = f.expectedPayout - (f.taxesInPayout ?? 0n) - ownerNet;
 
   return {
     components: rows,
@@ -87,7 +89,7 @@ export function computeCustodialSplit(f: ReservationFacts, terms: AgreementTerms
     ownerNet,
     managerNet,
     explanation: {
-      payout: { components: Object.fromEntries(comps.map(([k, v]) => [k, v.toString()])), otaHostFee: f.otaHostFee.toString(), payout: f.expectedPayout.toString() },
+      payout: { components: Object.fromEntries(comps.map(([k, v]) => [k, v.toString()])), otaHostFee: f.otaHostFee.toString(), taxesInPayout: (f.taxesInPayout ?? 0n).toString(), payout: f.expectedPayout.toString() },
       otaFeeAllocation: { method: "largest_remainder_pro_rata", parts: rows.map((r) => ({ component: r.component, fee: r.otaFee.toString() })) },
       commission: {
         basisComponents: basisRows.map((r) => r.component),
@@ -109,6 +111,7 @@ export function otaPayoutReceivedLines(f: ReservationFacts): LineSpec[] {
   const res = { reservationId: f.reservationId, currency: f.currency };
   const lines: LineSpec[] = [{ book: "TRUST", account: "T1010", amountMinor: f.expectedPayout, currency: f.currency }];
   if (f.otaHostFee !== 0n) lines.push({ book: "TRUST", account: "T2050", amountMinor: f.otaHostFee, component: "ota_host_fee", ...res });
+  if (f.taxesInPayout) lines.push({ book: "TRUST", account: "T2200", amountMinor: -f.taxesInPayout, component: "occupancy_tax", propertyId: f.propertyId, ...res });
   for (const [k, v] of sortedComponents(f.components)) lines.push({ book: "TRUST", account: "T2050", amountMinor: -v, component: k, ...res });
   return lines;
 }
@@ -227,10 +230,12 @@ export function stayRecognizedLines(f: ReservationFacts, terms: AgreementTerms, 
 /** H-1: arbitrage OTA payout received in operating; OTA fee expensed at payout (A-13 default). */
 export function arbitragePayoutLines(f: ReservationFacts): LineSpec[] {
   const gross = sortedComponents(f.components).reduce((s, [, v]) => s + v, 0n);
-  if (gross - f.otaHostFee !== f.expectedPayout) throw new PayoutVariance(f.expectedPayout, gross - f.otaHostFee);
+  const computed = gross - f.otaHostFee + (f.taxesInPayout ?? 0n);
+  if (computed !== f.expectedPayout) throw new PayoutVariance(f.expectedPayout, computed);
   const res = { reservationId: f.reservationId, currency: f.currency };
   const lines: LineSpec[] = [{ book: "OPERATING", account: "O1000", amountMinor: f.expectedPayout, currency: f.currency }];
   addLine(lines, { book: "OPERATING", account: "O6010", amountMinor: f.otaHostFee, propertyId: f.propertyId, ...res });
+  if (f.taxesInPayout) addLine(lines, { book: "OPERATING", account: "O2200", amountMinor: -f.taxesInPayout, component: "occupancy_tax", propertyId: f.propertyId, ...res });
   for (const [k, v] of sortedComponents(f.components)) lines.push({ book: "OPERATING", account: "O2050", amountMinor: -v, component: k, ...res });
   return lines;
 }

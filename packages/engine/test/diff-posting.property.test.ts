@@ -34,7 +34,7 @@ const versionArb = fc.record({
   feeBorne: fc.constantFrom("FOLLOWS_COMPONENT", "OWNER", "MANAGER"),
 });
 
-function facts(v: fc.RecordValue<any>): { f: ReservationFacts; terms: ReturnType<typeof parseTerms> } {
+function facts(v: any): { f: ReservationFacts; terms: ReturnType<typeof parseTerms> } {
   const checkIn = `2026-11-${String(v.startDay).padStart(2, "0")}`;
   const d = new Date(`${checkIn}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + v.nights);
   const gross = v.rent + v.cleaning;
