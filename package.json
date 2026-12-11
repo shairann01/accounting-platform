@@ -1,0 +1,12 @@
+{
+  "name": "lumina-accounting-platform",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "test": "npm test -w @lumina/engine",
+    "typecheck": "npm run typecheck -w @lumina/engine",
+    "migrate": "npm run migrate -w @lumina/engine"
+  },
+  "engines": { "node": ">=22" }
+}
