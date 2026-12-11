@@ -38,3 +38,16 @@ GUESTY_CLIENT_ID=... GUESTY_CLIENT_SECRET=... npm run guesty:sync -w @lumina/eng
 - `golden.test.ts`: matrix scenarios R1 (full custodial lifecycle, §13), R3, R4, two-owner and cross-month splits
 - `diff-posting.property.test.ts`: random reservation histories stay balanced and equal direct posting
 - `guesty.test.ts`: mapping, idempotent re-sync, versioning, token budget
+
+## Web app (`apps/web`)
+
+Next.js app with read-only views: Properties (with the "how this home works" setting), a property page
+(owners, identifiers, reservations, problems), Problems inbox and Books (trial balance + ledger checks).
+The only thing it can change is a home's operating model, recorded with who set it and from which date.
+It never posts journal entries or moves money.
+
+```bash
+DATABASE_URL=... APP_USER=you APP_PASSWORD=choose-one npm run dev -w @lumina/web   # http://localhost:3000
+```
+
+Without `APP_USER`/`APP_PASSWORD` set, the app refuses every request.
