@@ -37,3 +37,22 @@ describe("setting how a home works", () => {
     await expect(withTenant(db, t.tenantId, (tx) => tx.query("UPDATE management_agreement SET operating_model='ARBITRAGE'"))).rejects.toThrow(/permission denied/);
   });
 });
+
+describe("applying the person's answers", () => {
+  it("applies once, never rewrites, flags managed homes without an owner, and silences excluded homes", async () => {
+    const { applyOperatingModels, checkPropertySetup } = await import("../src/identity/operating-model.js");
+    const db2 = await freshDb(); const t2 = await newTenant(db2);
+    const { listingB, listingC } = await import("./fixtures/guesty.js");
+    await syncGuesty(db2, t2, { async *listings() { yield listingA; yield listingB; yield { ...listingC, active: true }; }, async *reservations() {}, async owners() { return owners; } });
+    const r = await withTenant(db2, t2.tenantId, (tx) => applyOperatingModels(tx, t2.tenantId, { "Ocean Dr": "ARBITRAGE", "Desert Loft": "CUSTODIAL", "Twin Pines": "EXCLUDED", "Nowhere": "ARBITRAGE" }, "shariann"));
+    expect(r).toEqual({ applied: ["Ocean Dr", "Desert Loft", "Twin Pines"], alreadySet: [], unknown: ["Nowhere"] });
+    const again = await withTenant(db2, t2.tenantId, (tx) => applyOperatingModels(tx, t2.tenantId, { "Ocean Dr": "CUSTODIAL" }, "x"));
+    expect(again.alreadySet).toEqual(["Ocean Dr"]);
+    await withTenant(db2, t2.tenantId, async (tx) => {
+      expect(await checkPropertySetup(tx, t2.tenantId)).toBe(1); // Desert Loft has no owner
+      const open = (await tx.query("SELECT kind FROM exception e JOIN property p ON p.id=e.property_id WHERE e.status='OPEN' AND p.display_name='Twin Pines'")).rows;
+      expect(open).toEqual([]);
+    });
+    await db2.end();
+  });
+});

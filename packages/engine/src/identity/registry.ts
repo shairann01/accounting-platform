@@ -97,7 +97,7 @@ export async function ownersOn(tx: Tx, tenantId: string, propertyId: string, dat
   return { owners, complete: total === 10000 };
 }
 
-export type OperatingModel = "CUSTODIAL" | "NON_CUSTODIAL_SPLIT" | "NON_CUSTODIAL_INVOICE" | "ARBITRAGE";
+export type OperatingModel = "CUSTODIAL" | "NON_CUSTODIAL_SPLIT" | "NON_CUSTODIAL_INVOICE" | "ARBITRAGE" | "EXCLUDED";
 
 export async function setOperatingModel(
   tx: Tx, tenantId: string,

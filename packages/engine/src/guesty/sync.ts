@@ -13,6 +13,7 @@ import {
   openException, operatingModelOn, resolveProperty,
 } from "../identity/registry.js";
 import { CONNECTOR_VERSION, mapListing, mapReservation } from "./mapper.js";
+import { checkPropertySetup } from "../identity/operating-model.js";
 import type { TenantHandles } from "../tenant/bootstrap.js";
 
 export interface GuestySource {
@@ -211,6 +212,7 @@ export async function syncGuesty(db: pg.Pool, t: TenantHandles, source: GuestySo
       }
     });
 
+    stats.exceptionsOpened += await withTenant(db, tenantId, (tx) => checkPropertySetup(tx, tenantId));
     await withTenant(db, tenantId, (tx) => tx.query(
       "UPDATE sync_run SET status='SUCCEEDED', finished_at=now(), stats=$3 WHERE tenant_id=$1 AND id=$2", [tenantId, runId, JSON.stringify(stats)]));
     return stats;

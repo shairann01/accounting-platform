@@ -1,0 +1,28 @@
+{
+  "_source": "Answered by Shariann Carlo in the project thread, 2026-12-12. A = CUSTODIAL, B = NON_CUSTODIAL_SPLIT, C = ARBITRAGE. Valid from each listing's Guesty start date.",
+  "_notes": {
+    "Puerto Rico - La Rada- Ashford": "All money goes to a family member; Lumina takes nothing. Kept out of Lumina's books (EXCLUDED).",
+    "Schaumburg": "B assumed to be an Airbnb/OTA split (NON_CUSTODIAL_SPLIT); switch to NON_CUSTODIAL_INVOICE if Lumina invoices the owner instead.",
+    "Urb Lourdes 665 Calle- PR": "Same assumption as Schaumburg."
+  },
+  "homes": {
+    "Bayview": "ARBITRAGE",
+    "Manhattan Ave": "ARBITRAGE",
+    "Alma Ave": "ARBITRAGE",
+    "Homer": "ARBITRAGE",
+    "Moonstone St": "CUSTODIAL",
+    "UTE1492": "ARBITRAGE",
+    "Beaverton": "ARBITRAGE",
+    "!CRE2192": "CUSTODIAL",
+    "Schaumburg": "NON_CUSTODIAL_SPLIT",
+    "Puerto Rico - La Rada- Ashford": "EXCLUDED",
+    "Twilight Vines - New": "CUSTODIAL",
+    "224 2nd St": "CUSTODIAL",
+    "Summit Chalet": "CUSTODIAL",
+    "Urb Lourdes 665 Calle- PR": "NON_CUSTODIAL_SPLIT",
+    "Lake Norman": "CUSTODIAL",
+    "Alaska Glacier": "CUSTODIAL",
+    "Nestucca Bay – 7330 Kingfisher": "CUSTODIAL",
+    "Pavone Way": "CUSTODIAL"
+  }
+}

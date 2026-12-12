@@ -6,6 +6,7 @@ export const MODEL_LABELS: Record<string, string> = {
   NON_CUSTODIAL_SPLIT: "Co-hosted (owner paid directly, Lumina gets its split)",
   NON_CUSTODIAL_INVOICE: "Co-hosted (owner paid directly, Lumina invoices its fee)",
   ARBITRAGE: "Lumina's own lease (arbitrage)",
+  EXCLUDED: "Not Lumina's money (kept out of the books)",
 };
 
 export interface PropertyRow {
