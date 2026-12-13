@@ -1,22 +1,24 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { SESSION_COOKIE, appCredentials, verifySessionValue } from "./lib/session";
 
 /**
- * Basic sign-in gate until real accounts exist (SECURITY.md). If APP_USER / APP_PASSWORD are not set,
- * the app refuses every request rather than run open.
+ * Sign-in gate until real user accounts exist (SECURITY.md). Unsigned visitors are sent to /login.
+ * If APP_USER / APP_PASSWORD are not set, the app refuses every request rather than run open.
  */
-export function proxy(req: NextRequest) {
+const PUBLIC_PATHS = new Set(["/login", "/api/login", "/api/logout"]);
+
+export async function proxy(req: NextRequest) {
+  const path = req.nextUrl.pathname;
   // The scheduler's endpoint checks its own secret (CRON_SECRET) instead of the sign-in.
-  if (req.nextUrl.pathname === "/api/cron/daily") return NextResponse.next();
-  const user = process.env.APP_USER;
-  const pass = process.env.APP_PASSWORD;
-  if (!user || !pass) return new NextResponse("App sign-in is not configured", { status: 503 });
-  const header = req.headers.get("authorization") ?? "";
-  const [scheme, encoded] = header.split(" ");
-  if (scheme === "Basic" && encoded) {
-    const [u, ...rest] = atob(encoded).split(":");
-    if (u === user && rest.join(":") === pass) return NextResponse.next();
-  }
-  return new NextResponse("Sign in required", { status: 401, headers: { "WWW-Authenticate": 'Basic realm="Lumina"' } });
+  if (path === "/api/cron/daily") return NextResponse.next();
+  if (!appCredentials()) return new NextResponse("App sign-in is not configured (APP_USER / APP_PASSWORD missing)", { status: 503 });
+  if (PUBLIC_PATHS.has(path)) return NextResponse.next();
+  if (await verifySessionValue(req.cookies.get(SESSION_COOKIE)?.value)) return NextResponse.next();
+  if (path.startsWith("/api/")) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  const url = req.nextUrl.clone();
+  url.pathname = "/login";
+  url.search = path === "/" ? "" : `?next=${encodeURIComponent(path + req.nextUrl.search)}`;
+  return NextResponse.redirect(url);
 }
 
 export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"] };
