@@ -130,3 +130,16 @@ export async function payoutsOverview() {
     return { accounts, split, homes };
   });
 }
+
+/** Opening balances form data: the start day, each managed home's owners, and what has been entered so far. */
+export async function openingData() {
+  const { openingOwnerRows, openingSummary } = await import("@lumina/engine/golive/opening");
+  return inTenant(async (tx, t) => {
+    const le = (await tx.query("SELECT id FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t])).rows[0].id as string;
+    const summary = await openingSummary(tx, t, le);
+    const start = summary.booksStart ?? "2027-01-01";
+    const asOf = new Date(Date.parse(start) - 86400000).toISOString().slice(0, 10);
+    const rows = await openingOwnerRows(tx, t, asOf);
+    return { summary, rows, asOf, start };
+  });
+}

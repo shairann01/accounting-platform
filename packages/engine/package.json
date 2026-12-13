@@ -12,7 +12,8 @@
     "report": "tsx src/cli/report.ts",
     "apply-models": "tsx src/cli/apply-operating-models.ts",
     "reconcile-ownership": "tsx src/cli/reconcile-ownership.ts",
-    "airbnb:import": "tsx src/cli/airbnb-import.ts"
+    "airbnb:import": "tsx src/cli/airbnb-import.ts",
+    "books:start": "tsx src/cli/set-books-start.ts"
   },
   "dependencies": {
     "pg": "^8.23.1",

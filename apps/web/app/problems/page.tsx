@@ -21,6 +21,8 @@ const KIND_LABELS: Record<string, string> = {
   payout_changed_in_export: "Airbnb payout changed in a newer export",
   owner_payouts_not_seen: "Managed home paid outside this Airbnb account",
   ownership_shares_assumed: "Co-owner shares assumed equal",
+  opening_trust_shortfall: "Starting balances: trust account short",
+  opening_trust_unexplained: "Starting balances: extra money in trust",
 };
 
 export default async function ProblemsPage() {
