@@ -1,0 +1,13 @@
+{
+  "_source": "Accounts seen in Lumina's Airbnb exports (2026-12-12). Trust account confirmed by Shariann Carlo in the project thread on 2026-12-13 (\"0000 is the trust account\"). The other purposes are our reading of the account names in Airbnb and can be corrected here.",
+  "accounts": [
+    { "label": "Lumina Holdings LLC checking (trust)", "last4": "0000", "instrument": "CHECKING", "purpose": "TRUST", "lumina": true,
+      "sourceNote": "Confirmed as the trust account by Shariann Carlo, 2026-12-13" },
+    { "label": "Shariann's personal checking", "last4": "0490", "instrument": "CHECKING", "purpose": "PERSONAL",
+      "sourceNote": "Account holder name in Airbnb export; purpose assumed 2026-12-13" },
+    { "label": "Shariann's Visa debit card", "last4": "7774", "instrument": "DEBIT_CARD", "purpose": "PERSONAL",
+      "sourceNote": "Account holder name in Airbnb export; purpose assumed 2026-12-13" },
+    { "label": "Family member's checking (Puerto Rico La Rada)", "last4": "4127", "instrument": "CHECKING", "purpose": "THIRD_PARTY",
+      "sourceNote": "Receives only the excluded Puerto Rico home's payouts; per Shariann 2026-12-12 that money is not Lumina's" }
+  ]
+}

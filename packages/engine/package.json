@@ -11,7 +11,8 @@
     "guesty:sync": "tsx src/cli/guesty-sync.ts",
     "report": "tsx src/cli/report.ts",
     "apply-models": "tsx src/cli/apply-operating-models.ts",
-    "reconcile-ownership": "tsx src/cli/reconcile-ownership.ts"
+    "reconcile-ownership": "tsx src/cli/reconcile-ownership.ts",
+    "airbnb:import": "tsx src/cli/airbnb-import.ts"
   },
   "dependencies": {
     "pg": "^8.23.1",

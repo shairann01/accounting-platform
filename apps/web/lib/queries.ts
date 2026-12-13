@@ -97,3 +97,36 @@ export async function booksOverview() {
     return { books: out, violations, lastSync };
   });
 }
+
+export const PURPOSE_LABELS: Record<string, string> = {
+  TRUST: "Trust account (owners' money)",
+  OPERATING: "Lumina operating account",
+  PERSONAL: "Personal account",
+  THIRD_PARTY: "Someone else's account",
+};
+
+/** Airbnb payouts by the account they landed in, split by how each home works. */
+export async function payoutsOverview() {
+  return inTenant(async (tx, t) => {
+    const accounts = (await tx.query(
+      `SELECT coalesce(a.label, 'Unknown account …' || coalesce(o.destination_last4,'?')) AS label, a.purpose, o.destination_last4 AS last4,
+              count(*)::int AS payouts, sum(o.paid_out_minor) AS paid, min(o.payout_date)::text AS first, max(o.payout_date)::text AS last
+         FROM ota_payout o LEFT JOIN financial_account a ON a.tenant_id=o.tenant_id AND a.id=o.financial_account_id
+        WHERE o.tenant_id=$1 GROUP BY 1,2,3 ORDER BY sum(o.paid_out_minor) DESC`, [t])).rows;
+    const split = (await tx.query(
+      `SELECT o.destination_last4 AS last4,
+              CASE WHEN l.operating_model IS NOT NULL THEN l.operating_model
+                   WHEN l.confirmation_code IS NOT NULL THEN 'NOT_IN_GUESTY' ELSE 'NO_BOOKING' END AS model,
+              sum(l.amount_minor) AS amount
+         FROM ota_payout_line l JOIN ota_payout o ON o.tenant_id=l.tenant_id AND o.id=l.payout_id
+        WHERE l.tenant_id=$1 GROUP BY 1,2 ORDER BY 1, 3 DESC`, [t])).rows;
+    const homes = (await tx.query(
+      `SELECT coalesce(p.display_name, 'Not in Guesty: ' || coalesce(l.listing_title,'(no listing)')) AS home, l.property_id,
+              l.operating_model AS model, o.destination_last4 AS last4, a.purpose, sum(l.amount_minor) AS amount, count(DISTINCT o.id)::int AS payouts
+         FROM ota_payout_line l JOIN ota_payout o ON o.tenant_id=l.tenant_id AND o.id=l.payout_id
+         LEFT JOIN financial_account a ON a.tenant_id=o.tenant_id AND a.id=o.financial_account_id
+         LEFT JOIN property p ON p.tenant_id=l.tenant_id AND p.id=l.property_id
+        WHERE l.tenant_id=$1 GROUP BY 1,2,3,4,5 ORDER BY 1, 6 DESC`, [t])).rows;
+    return { accounts, split, homes };
+  });
+}
