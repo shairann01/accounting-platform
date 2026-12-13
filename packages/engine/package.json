@@ -16,7 +16,8 @@
     "books:start": "tsx src/cli/set-books-start.ts",
     "bank:relay": "tsx src/cli/bank-import-relay.ts",
     "commissions": "tsx src/cli/apply-commissions.ts",
-    "plaid": "tsx src/cli/plaid.ts"
+    "plaid": "tsx src/cli/plaid.ts",
+    "daily": "tsx src/cli/daily.ts"
   },
   "dependencies": {
     "pg": "^8.23.1",

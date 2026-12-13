@@ -5,6 +5,8 @@ import { NextResponse, type NextRequest } from "next/server";
  * the app refuses every request rather than run open.
  */
 export function proxy(req: NextRequest) {
+  // The scheduler's endpoint checks its own secret (CRON_SECRET) instead of the sign-in.
+  if (req.nextUrl.pathname === "/api/cron/daily") return NextResponse.next();
   const user = process.env.APP_USER;
   const pass = process.env.APP_PASSWORD;
   if (!user || !pass) return new NextResponse("App sign-in is not configured", { status: 503 });

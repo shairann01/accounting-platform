@@ -3,7 +3,7 @@
  * also write (post payments, refunds), so no write method exists here by design (INTEGRATIONS.md §3.1).
  *
  * Token budget: Guesty allows 5 token requests per client ID per 24 hours, shared with every other tool
- * using the same credentials. The token is cached on disk (0600) and reused until shortly before expiry,
+ * using the same credentials. The token is cached (on disk at 0600, or encrypted in the database when hosted) and reused until shortly before expiry,
  * and this client refuses to request more than MAX_TOKENS_PER_DAY itself, leaving headroom for others.
  */
 import { mkdir, readFile, writeFile, chmod } from "node:fs/promises";
@@ -14,34 +14,41 @@ const BASE = "https://open-api.guesty.com";
 const MAX_TOKENS_PER_DAY = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-interface TokenCache { accessToken: string; expiresAt: number; requestedAt: number[] }
+export interface TokenCache { accessToken: string; expiresAt: number; requestedAt: number[] }
+
+/** Where the token and its request history live. Disk locally; the database when hosted (serverless disks don't persist). */
+export interface TokenStore { read(): Promise<TokenCache | null>; write(c: TokenCache): Promise<void> }
+
+export function fileTokenStore(file: string): TokenStore {
+  return {
+    async read() { try { return JSON.parse(await readFile(file, "utf8")); } catch { return null; } },
+    async write(c) {
+      await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+      await writeFile(file, JSON.stringify(c), { mode: 0o600 });
+      await chmod(file, 0o600);
+    },
+  };
+}
 
 export class GuestyBudgetError extends Error {}
 
 export class GuestyClient {
   private token: { accessToken: string; expiresAt: number } | null = null;
-  private readonly cacheFile: string;
+  private readonly store: TokenStore;
   public requests = 0;
 
   constructor(
     private readonly clientId = process.env.GUESTY_CLIENT_ID ?? "",
     private readonly clientSecret = process.env.GUESTY_CLIENT_SECRET ?? "",
-    cacheFile = process.env.GUESTY_TOKEN_CACHE ?? path.join(os.homedir(), ".cache", "lumina", "guesty-token.json"),
+    cache: string | TokenStore = process.env.GUESTY_TOKEN_CACHE ?? path.join(os.homedir(), ".cache", "lumina", "guesty-token.json"),
     private readonly fetchImpl: typeof fetch = fetch,
   ) {
     if (!clientId || !clientSecret) throw new Error("GUESTY_CLIENT_ID / GUESTY_CLIENT_SECRET are not set");
-    this.cacheFile = cacheFile;
+    this.store = typeof cache === "string" ? fileTokenStore(cache) : cache;
   }
 
-  private async readCache(): Promise<TokenCache | null> {
-    try { return JSON.parse(await readFile(this.cacheFile, "utf8")); } catch { return null; }
-  }
-
-  private async writeCache(c: TokenCache): Promise<void> {
-    await mkdir(path.dirname(this.cacheFile), { recursive: true, mode: 0o700 });
-    await writeFile(this.cacheFile, JSON.stringify(c), { mode: 0o600 });
-    await chmod(this.cacheFile, 0o600);
-  }
+  private readCache(): Promise<TokenCache | null> { return this.store.read(); }
+  private writeCache(c: TokenCache): Promise<void> { return this.store.write(c); }
 
   private async getToken(): Promise<string> {
     const now = Date.now();

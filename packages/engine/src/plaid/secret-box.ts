@@ -1,12 +1,17 @@
-/** AES-256-GCM for secrets at rest (Plaid access tokens). Key: LUMINA_SECRET_KEY, 32 bytes as hex or base64. */
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+/**
+ * AES-256-GCM for secrets at rest (Plaid access tokens, the Guesty token cache).
+ * Key: LUMINA_SECRET_KEY, either 32 bytes as hex/base64, or any passphrase of 32+ characters (hashed to 32 bytes).
+ */
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 
 function key(): Buffer {
   const k = process.env.LUMINA_SECRET_KEY;
   if (!k) throw new Error("LUMINA_SECRET_KEY is not set; it is needed to store bank connections safely");
-  const b = /^[0-9a-f]{64}$/i.test(k) ? Buffer.from(k, "hex") : Buffer.from(k, "base64");
-  if (b.length !== 32) throw new Error("LUMINA_SECRET_KEY must be 32 bytes (64 hex characters or base64)");
-  return b;
+  if (/^[0-9a-f]{64}$/i.test(k)) return Buffer.from(k, "hex");
+  const b = /^[A-Za-z0-9+/]{43}=$/.test(k) ? Buffer.from(k, "base64") : null;
+  if (b?.length === 32) return b;
+  if (k.length >= 32) return createHash("sha256").update(k, "utf8").digest();
+  throw new Error("LUMINA_SECRET_KEY is too short: use at least 32 random characters");
 }
 
 export function seal(plain: string): Buffer {
