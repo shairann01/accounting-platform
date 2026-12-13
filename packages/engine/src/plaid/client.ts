@@ -1,7 +1,7 @@
 /**
  * Minimal Plaid client: read-only endpoints only. There is deliberately no way to call Transfer,
  * Payment Initiation or any other endpoint that moves money; the allowlist below is the whole surface.
- * Credentials come from the environment (PLAID_CLIENT_ID, PLAID_SECRET, PLAID_ENV) and are never logged.
+ * Credentials come from the environment (PLAID_CLIENT_ID, PLAID_SECRET or PLAID_CLIENT_SECRET, PLAID_ENV) and are never logged.
  */
 export type PlaidEnv = "sandbox" | "production";
 
@@ -22,7 +22,7 @@ export class PlaidError extends Error {
 export interface PlaidConfig { clientId: string; secret: string; env: PlaidEnv; fetchImpl?: typeof fetch }
 
 export function plaidConfigFromEnv(): PlaidConfig {
-  const clientId = process.env.PLAID_CLIENT_ID, secret = process.env.PLAID_SECRET;
+  const clientId = process.env.PLAID_CLIENT_ID, secret = process.env.PLAID_SECRET ?? process.env.PLAID_CLIENT_SECRET;
   const env = (process.env.PLAID_ENV ?? "sandbox") as PlaidEnv;
   if (!clientId || !secret) throw new Error("PLAID_CLIENT_ID and PLAID_SECRET are not set in this environment");
   if (env !== "sandbox" && env !== "production") throw new Error(`PLAID_ENV must be sandbox or production, not ${env}`);

@@ -161,6 +161,6 @@ export async function bankOverview() {
          LEFT JOIN payout_bank_match m ON m.tenant_id=b.tenant_id AND m.bank_transaction_id=b.id
          LEFT JOIN ota_payout o ON o.tenant_id=m.tenant_id AND o.id=m.ota_payout_id
         WHERE b.tenant_id=$1 ORDER BY b.posted_on DESC, b.amount_minor DESC LIMIT 200`, [t])).rows;
-    return { connections, lines, plaidReady: Boolean(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET && process.env.LUMINA_SECRET_KEY), plaidEnv: process.env.PLAID_ENV ?? "sandbox" };
+    return { connections, lines, plaidReady: Boolean(process.env.PLAID_CLIENT_ID && (process.env.PLAID_SECRET ?? process.env.PLAID_CLIENT_SECRET) && process.env.LUMINA_SECRET_KEY), plaidEnv: process.env.PLAID_ENV ?? "sandbox" };
   });
 }

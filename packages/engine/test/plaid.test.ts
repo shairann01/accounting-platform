@@ -11,7 +11,7 @@ import type { TenantHandles } from "../src/tenant/bootstrap.js";
 process.env.LUMINA_SECRET_KEY = "11".repeat(32);
 
 /** A stand-in for Plaid's API that records every endpoint called. */
-function fakePlaid(pages: SyncPage[]) {
+function fakePlaid(pages: SyncPage[], env: "sandbox" | "production" = "production") {
   const calls: string[] = [];
   let page = 0;
   const accounts = [
@@ -29,7 +29,7 @@ function fakePlaid(pages: SyncPage[]) {
       : {};
     return new Response(JSON.stringify(json), { status: 200 });
   }) as unknown as typeof fetch;
-  return { client: new PlaidClient({ clientId: "id", secret: "secret", env: "sandbox", fetchImpl }), calls };
+  return { client: new PlaidClient({ clientId: "id", secret: "secret", env, fetchImpl }), calls };
 }
 
 const txn = (id: string, date: string, amount: number, name: string, extra: object = {}) =>
@@ -95,5 +95,20 @@ describe("Plaid bank feed", () => {
     const s = await syncPlaidItem(db, t.tenantId, client, itemId);
     expect(s).toMatchObject({ new: 0, attachedToStatementLines: 1, removedByBank: 1 });
     expect((await q("SELECT count(*)::int AS n FROM bank_transaction WHERE amount_minor=5000"))[0].n).toBe(1);
+  });
+});
+
+describe("Plaid sandbox safety", () => {
+  it("never links Plaid's made-up test accounts to real ones, even when the last four digits match", async () => {
+    const db = await freshDb(); const t = await newTenant(db);
+    await withTenant(db, t.tenantId, (tx) => recordFinancialAccounts(tx, t.tenantId, t.legalEntityId, [
+      { label: "Trust", last4: "0000", instrument: "CHECKING", purpose: "TRUST", sourceNote: "t", lumina: true }]));
+    const { client } = fakePlaid([{ added: [txn("s1", "2027-01-05", -50, "AIRBNB PAYMENTS")], modified: [], removed: [], next_cursor: "c1", has_more: false }], "sandbox");
+    const r = await connectPlaidItem(db, t.tenantId, client, "public-sandbox-x", "test");
+    const s = await syncPlaidItem(db, t.tenantId, client, r.plaidItemId);
+    expect(s).toMatchObject({ seenAtBank: 1, transactions: 0, new: 0 });
+    const rows = await withTenant(db, t.tenantId, async (tx) => (await tx.query("SELECT count(*)::int AS n FROM plaid_account WHERE financial_account_id IS NOT NULL")).rows);
+    expect(rows[0].n).toBe(0);
+    await db.end();
   });
 });
