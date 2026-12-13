@@ -1,31 +1,32 @@
 import { openingData } from "@/lib/queries";
 import { usd } from "@/lib/format";
+import { maybeTenantId } from "@/lib/db";
+import { PageHeader, WaitingForGuesty } from "@/components/ui";
 import { saveOpeningAction } from "./actions";
 
 const asInput = (minor: bigint | undefined) => (minor ? (Number(minor) / 100).toFixed(2) : "");
 const longDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 export default async function OpeningPage() {
+  if (!(await maybeTenantId())) return (<><PageHeader title="Starting balances" /><WaitingForGuesty /></>);
   const { summary, rows, asOf, start } = await openingData();
   const diff = summary.differenceMinor;
   return (
     <>
-      <h1>Starting balances</h1>
-      <p className="sub">
+      <PageHeader title="Starting balances" sub={<>
         The books start on {longDate(start)}. Enter what the trust account held at the end of {longDate(asOf)} and what each owner
         was owed then. Nothing from before {longDate(start)} is put in the books. You can come back and change these numbers;
-        every change is kept.
-      </p>
+        every change is kept.</>} />
       {summary.entered && (
-        <div className="grid" style={{ marginBottom: 20 }}>
-          <div className="card"><div className="muted">Trust account balance</div><strong>{usd(summary.trustBankMinor)}</strong></div>
-          <div className="card"><div className="muted">Owed to owners</div><strong>{usd(summary.owedTotalMinor)}</strong></div>
-          <div className="card"><div className="muted">Difference</div><strong>{usd(diff)}</strong>{" "}
+        <div className="stats" style={{ gridTemplateColumns: "repeat(3, minmax(0,1fr))" }}>
+          <div className="stat"><div className="stat-label">Trust account balance</div><div className="stat-value">{usd(summary.trustBankMinor)}</div></div>
+          <div className="stat"><div className="stat-label">Owed to owners</div><div className="stat-value">{usd(summary.owedTotalMinor)}</div></div>
+          <div className="stat"><div className="stat-label">Difference</div><div className="stat-value">{usd(diff)}</div>{" "}
             {diff === 0n ? <span className="pill ok">Balanced</span> : diff < 0n ? <span className="pill bad">Shortfall</span> : <span className="pill warn">Extra money, whose is it?</span>}
           </div>
         </div>
       )}
-      <form action={saveOpeningAction} className="model">
+      <form action={saveOpeningAction} className="model" style={{ display: "flex", flexDirection: "column", gap: 16, alignItems: "flex-start" }}>
         <div className="card" style={{ marginBottom: 16 }}>
           <label>
             Trust account (Lumina Holdings checking …0000) balance at the end of {longDate(asOf)}:{" "}
@@ -33,7 +34,7 @@ export default async function OpeningPage() {
           </label>
           <div className="muted">Use the bank statement's ending balance for that day.</div>
         </div>
-        <table>
+        {rows.length === 0 ? <WaitingForGuesty /> : <div className="table-wrap"><table>
           <thead><tr><th>Home</th><th>Owner</th><th className="num">Owed to this owner for this home</th></tr></thead>
           <tbody>{rows.map((r) => (
             <tr key={`${r.property_id}|${r.party_id}`}>
@@ -45,8 +46,8 @@ export default async function OpeningPage() {
                 : "–"}</td>
             </tr>
           ))}</tbody>
-        </table>
-        <button type="submit">Save starting balances</button>
+        </table></div>}
+        <button type="submit" className="btn" disabled={rows.length === 0}>Save starting balances</button>
       </form>
     </>
   );

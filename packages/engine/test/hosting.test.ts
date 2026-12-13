@@ -16,7 +16,8 @@ describe("hosted Guesty token cache", () => {
   afterAll(async () => db?.end());
 
   it("shares one token across runs through the database, encrypted, and keeps the daily budget", async () => {
-    process.env.LUMINA_SECRET_KEY = "a long passphrase that is at least thirty-two characters";
+    process.env.LUMINA_SECRET_KEY = "short"; // the Guesty cache must not depend on this key
+    process.env.GUESTY_CLIENT_SECRET = "guesty-secret-for-test";
     db = await freshDb();
     const calls: string[] = [];
     await new GuestyClient("id", "secret", dbTokenStore(db), fakeFetch(calls)).get("/v1/listings");
@@ -25,8 +26,15 @@ describe("hosted Guesty token cache", () => {
     const row = (await db.query("SELECT token_enc FROM provider_token_cache WHERE provider='guesty'")).rows[0];
     expect(Buffer.from(row.token_enc).toString("utf8")).not.toContain("guesty-tok");
 
-    await db.query("UPDATE provider_token_cache SET expires_at = now() - interval '1 hour', requested_at = ARRAY[now(), now()]");
+    await db.query("UPDATE provider_token_cache SET expires_at = now() - interval '1 hour', requested_at = ARRAY[now(), now(), now()]");
     await expect(new GuestyClient("id", "secret", dbTokenStore(db), fakeFetch([])).get("/v1/listings")).rejects.toBeInstanceOf(GuestyBudgetError);
+  });
+
+  it("treats a token it can't decrypt (old format or new Guesty secret) as a cache miss", async () => {
+    await db.query("UPDATE provider_token_cache SET token_enc = '\\x0100', expires_at = now() + interval '1 day', requested_at = '{}'");
+    const calls: string[] = [];
+    await new GuestyClient("id", "secret", dbTokenStore(db), fakeFetch(calls)).get("/v1/listings");
+    expect(calls.filter((c) => c.includes("oauth2"))).toHaveLength(1);
   });
 
   it("accepts a plain passphrase as the encryption key, but not a short one", () => {

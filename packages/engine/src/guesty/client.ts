@@ -11,7 +11,7 @@ import path from "node:path";
 import os from "node:os";
 
 const BASE = "https://open-api.guesty.com";
-const MAX_TOKENS_PER_DAY = 2;
+const MAX_TOKENS_PER_DAY = 3; // of Guesty's 5 per client ID per day; local runs keep their own count
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface TokenCache { accessToken: string; expiresAt: number; requestedAt: number[] }
@@ -54,7 +54,7 @@ export class GuestyClient {
     const now = Date.now();
     if (this.token && this.token.expiresAt - 5 * 60_000 > now) return this.token.accessToken;
     const cache = await this.readCache();
-    if (cache && cache.expiresAt - 5 * 60_000 > now) {
+    if (cache?.accessToken && cache.expiresAt - 5 * 60_000 > now) {
       this.token = { accessToken: cache.accessToken, expiresAt: cache.expiresAt };
       return cache.accessToken;
     }

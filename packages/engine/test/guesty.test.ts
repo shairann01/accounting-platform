@@ -109,11 +109,11 @@ describe("Guesty client token budget", () => {
     expect(calls).toEqual(["POST /oauth2/token", "GET /v1/listings", "GET /v1/reservations"]);
   });
 
-  it("refuses a third token request within 24 hours", async () => {
+  it("refuses a fourth token request within 24 hours", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "guesty-"));
     const file = path.join(dir, "t.json");
     const { writeFile } = await import("node:fs/promises");
-    await writeFile(file, JSON.stringify({ accessToken: "", expiresAt: 0, requestedAt: [Date.now() - 1000, Date.now() - 500] }));
+    await writeFile(file, JSON.stringify({ accessToken: "", expiresAt: 0, requestedAt: [Date.now() - 1500, Date.now() - 1000, Date.now() - 500] }));
     const c = new GuestyClient("id", "secret", file, fakeFetch([]));
     await expect(c.get("/v1/listings")).rejects.toBeInstanceOf(GuestyBudgetError);
   });

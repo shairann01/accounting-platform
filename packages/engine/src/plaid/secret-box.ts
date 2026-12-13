@@ -14,17 +14,22 @@ function key(): Buffer {
   throw new Error("LUMINA_SECRET_KEY is too short: use at least 32 random characters");
 }
 
-export function seal(plain: string): Buffer {
+export function seal(plain: string, k: Buffer = key()): Buffer {
   const iv = randomBytes(12);
-  const c = createCipheriv("aes-256-gcm", key(), iv);
+  const c = createCipheriv("aes-256-gcm", k, iv);
   const body = Buffer.concat([c.update(plain, "utf8"), c.final()]);
   return Buffer.concat([Buffer.from([1]), iv, c.getAuthTag(), body]);
 }
 
-export function unseal(sealed: Buffer): string {
+export function unseal(sealed: Buffer, k?: Buffer): string {
   if (sealed[0] !== 1) throw new Error("Unknown secret format");
   const iv = sealed.subarray(1, 13), tag = sealed.subarray(13, 29), body = sealed.subarray(29);
-  const d = createDecipheriv("aes-256-gcm", key(), iv);
+  const d = createDecipheriv("aes-256-gcm", k ?? key(), iv);
   d.setAuthTag(tag);
   return Buffer.concat([d.update(body), d.final()]).toString("utf8");
+}
+
+/** A 32-byte key derived from another secret, for data that secret already unlocks (e.g. the Guesty token cache). */
+export function derivedKey(purpose: string, secret: string): Buffer {
+  return createHash("sha256").update(`lumina:${purpose}:v1\u0000${secret}`, "utf8").digest();
 }
