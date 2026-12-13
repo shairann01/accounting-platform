@@ -11,6 +11,7 @@ import { dbTokenStore } from "../guesty/token-store-db.js";
 import { PlaidClient, plaidConfigFromEnv } from "../plaid/client.js";
 import { syncPlaidItem } from "../plaid/sync.js";
 import { withTenant } from "../db/pool.js";
+import { applyLuminaSetupOnce } from "./lumina-setup.js";
 
 export interface StepResult { step: string; ok: boolean; detail: unknown }
 
@@ -37,6 +38,8 @@ export async function runDailyJob(db: pg.Pool, now = new Date(), opts: { guestyL
       return { ...stats, guestyRequests: client.requests };
     });
   } else results.push({ step: "guesty", ok: false, detail: "Guesty keys are not set" });
+
+  await step("setup", () => applyLuminaSetupOnce(db, t.tenantId));
 
   if (process.env.PLAID_CLIENT_ID && (process.env.PLAID_SECRET ?? process.env.PLAID_CLIENT_SECRET)) {
     const client = new PlaidClient(plaidConfigFromEnv());

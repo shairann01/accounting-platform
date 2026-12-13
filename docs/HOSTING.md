@@ -32,20 +32,14 @@ The setup takes about 20 minutes and needs one person's hands. Steps marked **(C
 3. When it asks to connect a project, pick **accounting-platform**. Leave "Create database branch for deployment" **unticked** and click **Connect**. This adds `DATABASE_URL` and `DATABASE_URL_UNPOOLED` to the project automatically.
 4. Go to **Deployments**. On the newest deployment click **⋯ → Redeploy**. This build creates the database tables. It only does that on production deploys, never on previews.
 
-## 3. Load Lumina's data (Claude)
+## 3. Lumina's data loads itself
 
-The new database starts empty. Claude loads it with the same commands used to load the test database. Those commands load:
-- each home's operating model
-- the accounts
-- commission terms
-- the Airbnb aliases
-- the Guesty homes and owners
-- the books start date (2027-01-01)
+You don't need to do anything for this step. On its first run, the daily job:
+1. pulls the homes, owners and reservations from Guesty;
+2. applies Lumina's settings from `config/`: accounts, how each home works, commissions and Airbnb listing names;
+3. sets the books to start on 2027-01-01.
 
-To do this, Claude needs the database address in its own environment:
-1. In Vercel, go to the project's **Settings → Environment Variables**. Find `DATABASE_URL_UNPOOLED`, click the eye icon to reveal it, and copy the value.
-2. In this project, go to **Project settings → Environment → Edit → Environment variables**. Add a line `HOSTED_DATABASE_URL=` followed by the value you copied, then click Save.
-3. Claude also has to allow the Neon host in the network settings. Approve that card when it appears.
+It applies those settings only once. After that, any change you make in the app is kept, and the files are not applied again. To run the job straight away instead of waiting for the next morning, go to Vercel → **Settings → Cron Jobs** and click **Run** next to `/api/cron/daily`.
 
 ## 4. Connect the real bank
 
