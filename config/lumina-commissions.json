@@ -1,0 +1,84 @@
+{
+  "_source": "Lumina's fee sheet, given by Shariann Carlo in the project thread on 2026-12-13.",
+  "_defaults": {
+    "AFTER_PLATFORM_FEES": "Rate on everything the owner earns from the stay (accommodation, extra guests, pet fees) after the booking channel's fee.",
+    "ACCOMMODATION_ONLY": "Rate on the accommodation fare only, before the booking channel's fee.",
+    "manager_fees": "Cleaning, guest management and inspection fees charged to guests are Lumina's (they pay cleaners and guest services) and are not commissioned.",
+    "taxes": "Occupancy taxes are never part of a commission.",
+    "Moonstone St": "The fee sheet gives rates but no basis for Moonstone; after platform fees assumed. Chosen by the day the reservation was booked.",
+    "adjustments": "Airbnb resolution adjustments (damage claims and similar) are passed to the owner but not commissioned."
+  },
+  "homes": {
+    "Alaska Glacier": [
+      {
+        "type": "AFTER_PLATFORM_FEES",
+        "ratePct": 20
+      }
+    ],
+    "Summit Chalet": [
+      {
+        "type": "AFTER_PLATFORM_FEES",
+        "ratePct": 20
+      }
+    ],
+    "224 2nd St": [
+      {
+        "type": "AFTER_PLATFORM_FEES",
+        "ratePct": 20
+      }
+    ],
+    "!CRE2192": [
+      {
+        "type": "AFTER_PLATFORM_FEES",
+        "ratePct": 20
+      }
+    ],
+    "Schaumburg": [
+      {
+        "type": "AFTER_PLATFORM_FEES",
+        "ratePct": 20
+      }
+    ],
+    "Urb Lourdes 665 Calle- PR": [
+      {
+        "type": "AFTER_PLATFORM_FEES",
+        "ratePct": 20
+      }
+    ],
+    "Pavone Way": [
+      {
+        "type": "ACCOMMODATION_ONLY",
+        "ratePct": 20
+      }
+    ],
+    "Lake Norman": [
+      {
+        "type": "ACCOMMODATION_ONLY",
+        "ratePct": 20
+      }
+    ],
+    "Twilight Vines - New": [
+      {
+        "type": "AFTER_PLATFORM_FEES",
+        "ratePct": 18
+      }
+    ],
+    "Nestucca Bay – 7330 Kingfisher": [
+      {
+        "type": "AFTER_PLATFORM_FEES",
+        "ratePct": 18
+      }
+    ],
+    "Moonstone St": [
+      {
+        "type": "AFTER_PLATFORM_FEES",
+        "ratePct": 20
+      },
+      {
+        "type": "AFTER_PLATFORM_FEES",
+        "ratePct": 25,
+        "bookedFrom": "2026-03-01"
+      }
+    ]
+  }
+}

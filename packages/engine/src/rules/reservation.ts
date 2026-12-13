@@ -67,7 +67,9 @@ export function computeCustodialSplit(f: ReservationFacts, terms: AgreementTerms
     beneficiary: (terms.componentBeneficiary[component] ?? "OWNER") as "OWNER" | "MANAGER",
   }));
 
-  const basisRows = rows.filter((r) => terms.commission.basis.includes(r.component) && r.beneficiary === "OWNER");
+  const all = terms.commission.basis.includes("*");
+  // "*" covers what the owner earns from the stay, not channel resolution adjustments (damage claims and the like).
+  const basisRows = rows.filter((r) => (all ? !r.component.startsWith("ota_resolution") : terms.commission.basis.includes(r.component)) && r.beneficiary === "OWNER");
   const basisGross = basisRows.reduce((s, r) => s + r.gross, 0n);
   const basisFee = terms.commission.netOfOtaFee ? basisRows.reduce((s, r) => s + r.otaFee, 0n) : 0n;
   const base = basisGross - basisFee;

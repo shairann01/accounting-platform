@@ -60,6 +60,8 @@ export interface MappedReservation {
   status: string;
   checkIn: string | null;
   checkOut: string | null;
+  /** Day the booking was made (Guesty createdAt, UTC date). */
+  bookedOn: string | null;
   nights: number | null;
   currency: string;
   /** Guest-paid components flowing through the payout, net of discounts (rent includes part-of-AF items). */
@@ -141,6 +143,7 @@ export function mapReservation(r: any): MappedReservation {
     status: String(r.status ?? "unknown"),
     checkIn: dateOnly(r.checkInDateLocalized, r.checkIn),
     checkOut: dateOnly(r.checkOutDateLocalized, r.checkOut),
+    bookedOn: typeof r.createdAt === "string" ? new Date(r.createdAt).toISOString().slice(0, 10) : null,
     nights: typeof r.nightsCount === "number" ? r.nightsCount : null,
     currency,
     components,

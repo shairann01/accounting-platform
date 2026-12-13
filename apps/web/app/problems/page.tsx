@@ -23,6 +23,15 @@ const KIND_LABELS: Record<string, string> = {
   ownership_shares_assumed: "Co-owner shares assumed equal",
   opening_trust_shortfall: "Starting balances: trust account short",
   opening_trust_unexplained: "Starting balances: extra money in trust",
+  airbnb_deposit_not_in_export: "Airbnb deposit not in the Airbnb export",
+  airbnb_payout_not_in_bank: "Airbnb payout never reached the bank",
+  bank_match_ambiguous: "Bank deposit fits several payouts",
+  bank_statement_gap: "Bank statements don't connect",
+  trust_transfer_to_own_account: "Transfer out of the trust account",
+  trust_withdrawal_unidentified: "Money left trust to someone we don't recognise",
+  bank_transaction_changed: "Bank changed a transaction",
+  bank_transaction_removed: "Bank removed a transaction",
+  plaid_account_unknown: "Connected bank account isn't on our list",
 };
 
 export default async function ProblemsPage() {

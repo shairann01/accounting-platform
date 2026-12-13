@@ -21,3 +21,8 @@ export async function inTenant<T>(fn: (tx: Tx, tenantId: string) => Promise<T>):
   const t = await tenantId();
   return withTenant(pool(), t, (tx) => fn(tx, t));
 }
+
+/** For engine functions that manage their own tenant transactions. */
+export async function tenantPool(): Promise<{ db: pg.Pool; tenantId: string }> {
+  return { db: pool(), tenantId: await tenantId() };
+}
