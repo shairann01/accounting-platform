@@ -1,0 +1,48 @@
+/**
+ * The daily job, run by the host's scheduler: pull new Guesty reservations and new bank transactions.
+ * Read-only towards every provider. Each step runs on its own, so one provider being down doesn't stop the other.
+ */
+import type pg from "pg";
+import { bootstrapTenant } from "../tenant/bootstrap.js";
+import { syncGuesty } from "../guesty/sync.js";
+import { liveGuestySource } from "../guesty/source.js";
+import { GuestyClient } from "../guesty/client.js";
+import { dbTokenStore } from "../guesty/token-store-db.js";
+import { PlaidClient, plaidConfigFromEnv } from "../plaid/client.js";
+import { syncPlaidItem } from "../plaid/sync.js";
+import { withTenant } from "../db/pool.js";
+
+export interface StepResult { step: string; ok: boolean; detail: unknown }
+
+function monthsAhead(now: Date, n: number): string {
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + n, 1));
+  return d.toISOString().slice(0, 7);
+}
+
+export async function runDailyJob(db: pg.Pool, now = new Date(), opts: { guestyLookbackDays?: number } = {}): Promise<StepResult[]> {
+  const results: StepResult[] = [];
+  const step = async (name: string, fn: () => Promise<unknown>) => {
+    try { results.push({ step: name, ok: true, detail: await fn() }); }
+    catch (e: any) { results.push({ step: name, ok: false, detail: String(e?.message ?? e) }); }
+  };
+
+  // Same names the command-line sync uses; also keeps monthly periods a year ahead.
+  const t = await bootstrapTenant(db, { tenantName: process.env.TENANT_NAME ?? "Lumina", entityName: "Lumina (entity to be confirmed)", fromMonth: "2025-01", toMonth: monthsAhead(now, 12) });
+
+  if (process.env.GUESTY_CLIENT_ID && process.env.GUESTY_CLIENT_SECRET) {
+    await step("guesty", async () => {
+      const since = new Date(now.getTime() - (opts.guestyLookbackDays ?? 120) * 86_400_000).toISOString().slice(0, 10);
+      const client = new GuestyClient(undefined, undefined, dbTokenStore(db));
+      const stats = await syncGuesty(db, t, liveGuestySource(client, since), now);
+      return { ...stats, guestyRequests: client.requests };
+    });
+  } else results.push({ step: "guesty", ok: false, detail: "Guesty keys are not set" });
+
+  if (process.env.PLAID_CLIENT_ID && (process.env.PLAID_SECRET ?? process.env.PLAID_CLIENT_SECRET)) {
+    const client = new PlaidClient(plaidConfigFromEnv());
+    const items = await withTenant(db, t.tenantId, async (tx) =>
+      (await tx.query("SELECT id, institution_name FROM plaid_item WHERE tenant_id=$1 AND environment=$2", [t.tenantId, client.env])).rows);
+    for (const it of items) await step(`bank:${it.institution_name ?? it.id}`, () => syncPlaidItem(db, t.tenantId, client, it.id, now));
+  }
+  return results;
+}
