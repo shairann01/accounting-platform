@@ -14,7 +14,8 @@
     "reconcile-ownership": "tsx src/cli/reconcile-ownership.ts",
     "airbnb:import": "tsx src/cli/airbnb-import.ts",
     "books:start": "tsx src/cli/set-books-start.ts",
-    "bank:relay": "tsx src/cli/bank-import-relay.ts"
+    "bank:relay": "tsx src/cli/bank-import-relay.ts",
+    "commissions": "tsx src/cli/apply-commissions.ts"
   },
   "dependencies": {
     "pg": "^8.23.1",

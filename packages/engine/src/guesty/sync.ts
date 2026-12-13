@@ -171,9 +171,9 @@ export async function syncGuesty(db: pg.Pool, t: TenantHandles, source: GuestySo
           reservationId = newId();
           version = 1;
           await tx.query(
-            `INSERT INTO reservation (tenant_id, id, property_id, provider, provider_reservation_id, confirmation_code, channel, check_in, check_out, nights, status, currency, current_version)
-             VALUES ($1,$2,$3,'guesty',$4,$5,$6,$7,$8,$9,$10,$11,1)`,
-            [tenantId, reservationId, propertyId, m.reservationId, m.confirmationCode, m.channel, m.checkIn, m.checkOut, m.nights, m.status, m.currency]);
+            `INSERT INTO reservation (tenant_id, id, property_id, provider, provider_reservation_id, confirmation_code, channel, check_in, check_out, nights, status, currency, current_version, booked_on)
+             VALUES ($1,$2,$3,'guesty',$4,$5,$6,$7,$8,$9,$10,$11,1,$12)`,
+            [tenantId, reservationId, propertyId, m.reservationId, m.confirmationCode, m.channel, m.checkIn, m.checkOut, m.nights, m.status, m.currency, m.bookedOn]);
           stats.reservationsCreated++;
         } else {
           reservationId = existing.id;
@@ -181,9 +181,9 @@ export async function syncGuesty(db: pg.Pool, t: TenantHandles, source: GuestySo
           if (lastVersion.rows[0]?.raw_object_id === landed.rawId) { stats.reservationsUnchanged++; continue; }
           version = existing.current_version + 1;
           await tx.query(
-            `UPDATE reservation SET property_id=$3, confirmation_code=$4, channel=$5, check_in=$6, check_out=$7, nights=$8, status=$9, currency=$10, current_version=$11, updated_at=now()
+            `UPDATE reservation SET property_id=$3, confirmation_code=$4, channel=$5, check_in=$6, check_out=$7, nights=$8, status=$9, currency=$10, current_version=$11, booked_on=coalesce($12, booked_on), updated_at=now()
               WHERE tenant_id=$1 AND id=$2`,
-            [tenantId, reservationId, propertyId, m.confirmationCode, m.channel, m.checkIn, m.checkOut, m.nights, m.status, m.currency, version]);
+            [tenantId, reservationId, propertyId, m.confirmationCode, m.channel, m.checkIn, m.checkOut, m.nights, m.status, m.currency, version, m.bookedOn]);
         }
         await tx.query(
           `INSERT INTO reservation_version (tenant_id, reservation_id, version, raw_object_id, captured_at, status, check_in, check_out, components, expected_payout_minor, settings_snapshot)
