@@ -12,9 +12,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <header>
           <strong>Lumina Books</strong>
           <Link href="/properties">Properties</Link>
+          <Link href="/payouts">Payouts</Link>
           <Link href="/problems">Problems</Link>
           <Link href="/books">Books</Link>
-          <span className="muted" style={{ marginLeft: "auto" }}>Read-only from Guesty · no money moves from here</span>
+          <span className="muted" style={{ marginLeft: "auto" }}>Read-only from Guesty and Airbnb exports · no money moves from here</span>
         </header>
         <main>{children}</main>
       </body>

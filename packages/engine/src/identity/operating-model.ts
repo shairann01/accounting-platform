@@ -20,7 +20,7 @@ export async function userActor(tx: Tx, tenantId: string, name: string): Promise
  */
 export async function recordOperatingModel(
   tx: Tx, tenantId: string,
-  a: { propertyId: string; model: OperatingModel; validFrom: string; userName: string },
+  a: { propertyId: string; model: OperatingModel; validFrom: string; validTo?: string | null; userName: string },
 ): Promise<void> {
   if (!OPERATING_MODELS.includes(a.model)) throw new Error(`Unknown operating model ${a.model}`);
   const actorId = await userActor(tx, tenantId, a.userName);
@@ -32,7 +32,7 @@ export async function recordOperatingModel(
   await tx.query(
     "UPDATE management_agreement SET valid_to=$3 WHERE tenant_id=$1 AND property_id=$2 AND valid_to IS NULL AND valid_from < $3",
     [tenantId, a.propertyId, a.validFrom]);
-  await setOperatingModel(tx, tenantId, { propertyId: a.propertyId, legalEntityId: entity.id, model: a.model, validFrom: a.validFrom, confirmedBy: actorId });
+  await setOperatingModel(tx, tenantId, { propertyId: a.propertyId, legalEntityId: entity.id, model: a.model, validFrom: a.validFrom, validTo: a.validTo ?? null, confirmedBy: actorId });
   await tx.query(
     `UPDATE exception SET status='RESOLVED', resolved_at=now(), resolution=$3
       WHERE tenant_id=$1 AND property_id=$2 AND kind='operating_model_missing' AND status='OPEN'`,
@@ -46,17 +46,20 @@ export async function recordOperatingModel(
  * so re-running never rewrites history. Each setting starts on the listing's Guesty start date.
  */
 export async function applyOperatingModels(
-  tx: Tx, tenantId: string, homes: Record<string, OperatingModel>, userName: string,
+  tx: Tx, tenantId: string, homes: Record<string, OperatingModel | { model: OperatingModel; until?: string }>, userName: string,
 ): Promise<{ applied: string[]; alreadySet: string[]; unknown: string[] }> {
   const out = { applied: [] as string[], alreadySet: [] as string[], unknown: [] as string[] };
-  for (const [name, model] of Object.entries(homes)) {
+  for (const [name, setting] of Object.entries(homes)) {
+    // A home can be given as just its model, or with the day after its last day ("until", exclusive) when it ended.
+    const model = typeof setting === "string" ? setting : setting.model;
+    const until = typeof setting === "string" ? null : setting.until ?? null;
     const p = (await tx.query(
       `SELECT p.id, (SELECT min(valid_from)::text FROM property_external_id x WHERE x.tenant_id=p.tenant_id AND x.property_id=p.id AND x.provider='guesty') AS since,
               EXISTS (SELECT 1 FROM management_agreement m WHERE m.tenant_id=p.tenant_id AND m.property_id=p.id) AS has_model
          FROM property p WHERE p.tenant_id=$1 AND p.display_name=$2`, [tenantId, name])).rows;
     if (p.length !== 1) { out.unknown.push(name); continue; }
     if (p[0].has_model) { out.alreadySet.push(name); continue; }
-    await recordOperatingModel(tx, tenantId, { propertyId: p[0].id, model, validFrom: p[0].since ?? new Date().toISOString().slice(0, 10), userName });
+    await recordOperatingModel(tx, tenantId, { propertyId: p[0].id, model, validFrom: p[0].since ?? new Date().toISOString().slice(0, 10), validTo: until, userName });
     out.applied.push(name);
   }
   return out;
