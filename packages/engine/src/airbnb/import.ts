@@ -16,7 +16,7 @@
 import type pg from "pg";
 import { withTenant, type Tx } from "../db/pool.js";
 import { newId, sha256, canonicalJson } from "../db/ids.js";
-import { openException, operatingModelOn } from "../identity/registry.js";
+import { addAlias, openException, operatingModelOn } from "../identity/registry.js";
 import { formatMinor } from "../money/money.js";
 import type { AirbnbPayout, ParsedExport } from "./csv.js";
 
@@ -50,6 +50,54 @@ export interface ImportStats {
 }
 
 const OWNER_MODELS = new Set(["CUSTODIAL"]);
+
+/** Home for an Airbnb listing title a person has identified (property_alias kind airbnb_title). Exact match only. */
+export async function propertyForAirbnbTitle(tx: Tx, tenantId: string, title: string): Promise<string | null> {
+  const r = (await tx.query(
+    `SELECT DISTINCT property_id FROM property_alias WHERE tenant_id=$1 AND alias_kind='airbnb_title' AND alias=$2 AND valid_to IS NULL`,
+    [tenantId, title])).rows;
+  return r.length === 1 ? r[0].property_id : null;
+}
+
+async function modelFor(tx: Tx, tenantId: string, propertyId: string, date: string): Promise<string | null> {
+  // The model on the date; outside a home's recorded dates, the nearest one (earliest before, latest after).
+  return (await operatingModelOn(tx, tenantId, propertyId, date))?.model
+    ?? (await tx.query(
+      `SELECT operating_model FROM management_agreement WHERE tenant_id=$1 AND property_id=$2
+        ORDER BY CASE WHEN valid_from > $3 THEN valid_from - $3::date ELSE $3::date - coalesce(valid_to, $3::date) END LIMIT 1`,
+      [tenantId, propertyId, date])).rows[0]?.operating_model ?? null;
+}
+
+/**
+ * Records which home an Airbnb listing title is (from a person), then fills in the home for payout lines
+ * that had none and closes the "not in Guesty" problem for that title.
+ */
+export async function identifyAirbnbListings(
+  tx: Tx, tenantId: string, titles: Record<string, string>, by: string,
+): Promise<{ linked: string[]; unknownHomes: string[]; linesUpdated: number }> {
+  const out = { linked: [] as string[], unknownHomes: [] as string[], linesUpdated: 0 };
+  for (const [title, home] of Object.entries(titles)) {
+    const p = (await tx.query("SELECT id FROM property WHERE tenant_id=$1 AND display_name=$2", [tenantId, home])).rows;
+    if (p.length !== 1) { out.unknownHomes.push(home); continue; }
+    await addAlias(tx, tenantId, p[0].id, { alias: title, kind: "airbnb_title", source: `identified by ${by}`, validFrom: "2000-01-01" });
+    const lines = (await tx.query(
+      `SELECT l.payout_id, l.line_no, o.payout_date::text AS d FROM ota_payout_line l JOIN ota_payout o ON o.tenant_id=l.tenant_id AND o.id=l.payout_id
+        WHERE l.tenant_id=$1 AND l.listing_title=$2 AND l.property_id IS NULL`, [tenantId, title])).rows;
+    for (const l of lines) {
+      await tx.query(
+        `UPDATE ota_payout_line SET property_id=$4, operating_model=$5, match_method='listing_title_alias'
+          WHERE tenant_id=$1 AND payout_id=$2 AND line_no=$3`,
+        [tenantId, l.payout_id, l.line_no, p[0].id, await modelFor(tx, tenantId, p[0].id, l.d)]);
+      out.linesUpdated++;
+    }
+    await tx.query(
+      `UPDATE exception SET status='RESOLVED', resolved_at=now(), resolution=$3, property_id=$4
+        WHERE tenant_id=$1 AND kind='airbnb_listing_not_in_guesty' AND subject_id=$2 AND status='OPEN'`,
+      [tenantId, title, JSON.stringify({ by, home }), p[0].id]);
+    out.linked.push(title);
+  }
+  return out;
+}
 
 export async function importAirbnbExport(
   db: pg.Pool, tenantId: string, parsed: ParsedExport, opts: { fileName: string; fileSha256: string; now?: Date },
@@ -145,6 +193,9 @@ export async function importAirbnbExport(
             await ex({ kind: "airbnb_code_ambiguous", severity: "MEDIUM", subjectType: "confirmation_code", subjectId: i.confirmationCode,
               dedupeKey: `airbnb_code_ambiguous:${i.confirmationCode}`,
               title: `Airbnb booking ${i.confirmationCode} matches ${m.length} reservations in Guesty, so its money isn't assigned to a home. Pick the right one.` });
+          } else if (i.listingTitle && (propertyId = await propertyForAirbnbTitle(tx, tenantId, i.listingTitle))) {
+            // Booking not in Guesty, but a person told us which home this listing is.
+            stats.linesUnmatched++;
           } else {
             stats.linesUnmatched++;
             const key = i.listingTitle ?? "(no listing)";
@@ -155,10 +206,7 @@ export async function importAirbnbExport(
           }
         }
         if (propertyId) {
-          // The model on the payout date; before a home's first recorded date, its earliest known model.
-          model = (await operatingModelOn(tx, tenantId, propertyId, p.payoutDate))?.model
-            ?? (await tx.query(`SELECT operating_model FROM management_agreement WHERE tenant_id=$1 AND property_id=$2 ORDER BY valid_from LIMIT 1`,
-              [tenantId, propertyId])).rows[0]?.operating_model ?? null;
+          model = await modelFor(tx, tenantId, propertyId, p.payoutDate);
           const name = (await tx.query("SELECT display_name FROM property WHERE tenant_id=$1 AND id=$2", [tenantId, propertyId])).rows[0].display_name;
           const h = perHome.get(propertyId) ?? { model: model ?? "UNKNOWN", name, totalMinor: 0n };
           h.totalMinor += i.amountMinor; perHome.set(propertyId, h);
@@ -166,11 +214,12 @@ export async function importAirbnbExport(
         await tx.query(
           `INSERT INTO ota_payout_line (tenant_id, payout_id, line_no, kind, confirmation_code, listing_title, stay_start, stay_end, nights,
              amount_minor, gross_minor, service_fee_minor, cleaning_fee_minor, management_fee_minor, pet_fee_minor, channel_remitted_tax_minor,
-             note, reservation_id, property_id, operating_model)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+             note, reservation_id, property_id, operating_model, match_method)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
           [tenantId, payoutId, i.lineNo, i.kind, i.confirmationCode, i.listingTitle, i.stayStart, i.stayEnd, i.nights, i.amountMinor,
             i.grossMinor, i.serviceFeeMinor, i.cleaningFeeMinor, i.managementFeeMinor, i.petFeeMinor, i.channelRemittedTaxMinor,
-            i.note, reservationId, propertyId, model],
+            i.note, reservationId, propertyId, model,
+            reservationId ? "confirmation_code" : propertyId ? "listing_title_alias" : null],
         );
         const bucket = (stats.byAccount[acctLabel] ??= {});
         const mk = model ?? (i.confirmationCode ? "NOT_IN_GUESTY" : "NO_BOOKING");

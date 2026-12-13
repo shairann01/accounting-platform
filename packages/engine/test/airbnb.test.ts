@@ -5,7 +5,7 @@ import { withTenant } from "../src/db/pool.js";
 import { syncGuesty } from "../src/guesty/sync.js";
 import { recordOperatingModel } from "../src/identity/operating-model.js";
 import { parseAirbnbExport, parseCsv, destinationOf, plainNumber } from "../src/airbnb/csv.js";
-import { importAirbnbExport, recordFinancialAccounts } from "../src/airbnb/import.js";
+import { identifyAirbnbListings, importAirbnbExport, recordFinancialAccounts } from "../src/airbnb/import.js";
 import { listingA, owners, airbnbReservation } from "./fixtures/guesty.js";
 import type { TenantHandles } from "../src/tenant/bootstrap.js";
 
@@ -108,6 +108,15 @@ describe("importing payouts", () => {
   it("is safe to import the same file again", async () => {
     const again = await importAirbnbExport(db, t.tenantId, parseAirbnbExport(CSV), { fileName: "x.csv", fileSha256: "abc" });
     expect(again).toMatchObject({ payoutsNew: 0, payoutsAlreadyHad: 3, problemsOpened: 0 });
+  });
+  it("links an unknown Airbnb listing to a home once a person says which it is", async () => {
+    const r = await withTenant(db, t.tenantId, (tx) => identifyAirbnbListings(tx, t.tenantId, { "Mystery Cabin": "Ocean Dr" }, "test"));
+    expect(r).toEqual({ linked: ["Mystery Cabin"], unknownHomes: [], linesUpdated: 2 });
+    expect(await open("airbnb_listing_not_in_guesty")).toHaveLength(0);
+    const lines = await withTenant(db, t.tenantId, async (tx) => (await tx.query("SELECT operating_model, match_method FROM ota_payout_line WHERE listing_title='Mystery Cabin'")).rows);
+    expect(lines).toEqual([{ operating_model: "CUSTODIAL", match_method: "listing_title_alias" }, { operating_model: "CUSTODIAL", match_method: "listing_title_alias" }]);
+    // Only the match may change, never the amounts.
+    await expect(withTenant(db, t.tenantId, (tx) => tx.query("UPDATE ota_payout_line SET operating_model='ARBITRAGE', amount_minor=1"))).rejects.toThrow(/permission denied|IMMUTABLE/);
   });
   it("keeps payouts unchangeable once landed", async () => {
     await expect(withTenant(db, t.tenantId, (tx) => tx.query("UPDATE ota_payout SET paid_out_minor = 1"))).rejects.toThrow(/permission denied|IMMUTABLE/);
