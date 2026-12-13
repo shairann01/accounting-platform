@@ -25,7 +25,7 @@ export interface BankImportStats {
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 /** Who is on the other side of a bank line. Owner names match only when exactly one owner fits. */
-async function classify(tx: Tx, tenantId: string, description: string) {
+export async function classify(tx: Tx, tenantId: string, description: string) {
   const d = description.trim();
   if (/^AIRBNB\b/i.test(d)) return { kind: "AIRBNB" };
   if (/^STRIPE\b/i.test(d)) return { kind: "STRIPE" };
@@ -105,81 +105,93 @@ export async function importRelayStatement(db: pg.Pool, tenantId: string, st: Re
       }
     }
 
-    // Classified withdrawals out of trust.
-    if (account.purpose === "TRUST") {
-      const outs = (await tx.query(
-        `SELECT b.id, b.posted_on::text AS d, b.description, b.amount_minor, b.counterparty_kind, fa.label AS to_label
-           FROM bank_transaction b LEFT JOIN financial_account fa ON fa.tenant_id=b.tenant_id AND fa.id=b.counterparty_account_id
-          WHERE b.tenant_id=$1 AND b.financial_account_id=$2 AND b.amount_minor < 0 AND b.posted_on BETWEEN $3 AND $4`,
-        [tenantId, account.id, st.periodStart, st.periodEnd])).rows;
-      for (const o of outs) {
-        const amt = -BigInt(o.amount_minor);
-        if (o.counterparty_kind === "OWNER") stats.ownerPayments++;
-        else if (o.counterparty_kind === "OWN_ACCOUNT") {
-          stats.transfersOut++;
-          await ex({ kind: "trust_transfer_to_own_account", severity: "MEDIUM", subjectType: "bank_transaction", subjectId: o.id,
-            dedupeKey: `bank_transaction:${o.id}:transfer_out`, amountAtRiskMinor: amt,
-            title: `${formatMinor(amt)} moved from the trust account to ${o.to_label} on ${o.d}. Once the books are live this must be Lumina's earned fees for that period, or it's owners' money leaving trust.` });
-        } else {
-          await ex({ kind: "trust_withdrawal_unidentified", severity: "HIGH", subjectType: "bank_transaction", subjectId: o.id,
-            dedupeKey: `bank_transaction:${o.id}:unidentified`, amountAtRiskMinor: amt,
-            title: `${formatMinor(amt)} left the trust account on ${o.d} to "${o.description}", and we can't tell who that is. Say which owner or vendor it paid.` });
-        }
-      }
-    }
-
-    // Link Airbnb deposits to Airbnb payouts: exact amount, deposit between the payout day (−1) and arriving-by day (+3),
-    // and only when the pairing is unique both ways.
-    const deposits = (await tx.query(
-      `SELECT b.id, b.posted_on::text AS d, b.amount_minor, b.description FROM bank_transaction b
-        WHERE b.tenant_id=$1 AND b.financial_account_id=$2 AND b.counterparty_kind='AIRBNB' AND b.amount_minor > 0
-          AND b.posted_on BETWEEN $3 AND $4
-          AND NOT EXISTS (SELECT 1 FROM payout_bank_match m WHERE m.tenant_id=b.tenant_id AND m.bank_transaction_id=b.id)`,
-      [tenantId, account.id, st.periodStart, st.periodEnd])).rows;
-    const candidatesFor = async (dep: any) => (await tx.query(
-      `SELECT o.id FROM ota_payout o WHERE o.tenant_id=$1 AND o.financial_account_id=$2 AND o.paid_out_minor=$3
-          AND $4::date BETWEEN o.payout_date - 1 AND coalesce(o.arriving_date, o.payout_date + 7) + 3
-          AND NOT EXISTS (SELECT 1 FROM payout_bank_match m WHERE m.tenant_id=o.tenant_id AND m.ota_payout_id=o.id)`,
-      [tenantId, account.id, dep.amount_minor, dep.d])).rows.map((r) => r.id as string);
-    for (const dep of deposits) {
-      const cands = await candidatesFor(dep);
-      if (cands.length === 1) {
-        const back = deposits.filter((o) => o.amount_minor === dep.amount_minor && o.id !== dep.id);
-        let rivals = 0;
-        for (const o of back) if ((await candidatesFor(o)).includes(cands[0]!)) rivals++;
-        if (rivals === 0) {
-          await tx.query("INSERT INTO payout_bank_match (tenant_id, ota_payout_id, bank_transaction_id, method) VALUES ($1,$2,$3,'exact_amount_in_window')",
-            [tenantId, cands[0], dep.id]);
-          stats.payoutsMatched++;
-          continue;
-        }
-      }
-      if (cands.length > 1) {
-        await ex({ kind: "bank_match_ambiguous", severity: "MEDIUM", subjectType: "bank_transaction", subjectId: dep.id,
-          dedupeKey: `bank_transaction:${dep.id}:ambiguous`, amountAtRiskMinor: BigInt(dep.amount_minor),
-          title: `The ${formatMinor(BigInt(dep.amount_minor))} Airbnb deposit on ${dep.d} fits ${cands.length} Airbnb payouts. Pick the right one.` });
-        continue;
-      }
-      stats.airbnbDepositsUnmatched++;
-      const other = /AIRBNB\s+(\d{4})/i.exec(dep.description)?.[1];
-      await ex({ kind: "airbnb_deposit_not_in_export", severity: "MEDIUM", subjectType: "bank_transaction", subjectId: dep.id,
-        dedupeKey: `bank_transaction:${dep.id}:not_in_export`, amountAtRiskMinor: BigInt(dep.amount_minor),
-        title: `${formatMinor(BigInt(dep.amount_minor))} from Airbnb ("${dep.description}") reached the trust account on ${dep.d}, but it isn't in the Airbnb export we have${other ? ` (it looks like a second Airbnb account, ending ${other})` : ""}. Upload that account's export so we can tell which home it's for.` });
-    }
-
-    // Payouts Airbnb says it sent to this account during the statement, with no deposit.
-    const missing = (await tx.query(
-      `SELECT o.id, o.payout_date::text AS pd, o.arriving_date::text AS ad, o.paid_out_minor FROM ota_payout o
-        WHERE o.tenant_id=$1 AND o.financial_account_id=$2 AND o.payout_date >= $3::date - 1
-          AND coalesce(o.arriving_date, o.payout_date + 7) + 3 <= $4
-          AND NOT EXISTS (SELECT 1 FROM payout_bank_match m WHERE m.tenant_id=o.tenant_id AND m.ota_payout_id=o.id)`,
-      [tenantId, account.id, st.periodStart, st.periodEnd])).rows;
-    for (const m of missing) {
-      stats.payoutsNotInBank++;
-      await ex({ kind: "airbnb_payout_not_in_bank", severity: "HIGH", subjectType: "ota_payout", subjectId: m.id,
-        dedupeKey: `ota_payout:${m.id}:not_in_bank`, amountAtRiskMinor: BigInt(m.paid_out_minor),
-        title: `Airbnb says it sent ${formatMinor(BigInt(m.paid_out_minor))} to ${account.label} on ${m.pd} (due by ${m.ad}), but no matching deposit is on the bank statement.` });
-    }
+    await reconcileAccountPeriod(tx, tenantId, account, st.periodStart, st.periodEnd, stats);
     return stats;
   });
+}
+
+
+/**
+ * Says what the bank lines in a period are and links Airbnb deposits to payouts. Shared by statements and Plaid.
+ */
+export async function reconcileAccountPeriod(
+  tx: Tx, tenantId: string, account: { id: string; label: string; purpose: string }, from: string, to: string, stats: BankImportStats,
+): Promise<void> {
+  const st = { periodStart: from, periodEnd: to };
+  const ex = async (e: Parameters<typeof openException>[2]) => { if (await openException(tx, tenantId, e)) stats.problemsOpened++; };
+  // Classified withdrawals out of trust.
+  if (account.purpose === "TRUST") {
+    const outs = (await tx.query(
+      `SELECT b.id, b.posted_on::text AS d, b.description, b.amount_minor, b.counterparty_kind, fa.label AS to_label
+         FROM bank_transaction b LEFT JOIN financial_account fa ON fa.tenant_id=b.tenant_id AND fa.id=b.counterparty_account_id
+        WHERE b.tenant_id=$1 AND b.financial_account_id=$2 AND b.amount_minor < 0 AND b.posted_on BETWEEN $3 AND $4`,
+      [tenantId, account.id, st.periodStart, st.periodEnd])).rows;
+    for (const o of outs) {
+      const amt = -BigInt(o.amount_minor);
+      if (o.counterparty_kind === "OWNER") stats.ownerPayments++;
+      else if (o.counterparty_kind === "OWN_ACCOUNT") {
+        stats.transfersOut++;
+        await ex({ kind: "trust_transfer_to_own_account", severity: "MEDIUM", subjectType: "bank_transaction", subjectId: o.id,
+          dedupeKey: `bank_transaction:${o.id}:transfer_out`, amountAtRiskMinor: amt,
+          title: `${formatMinor(amt)} moved from the trust account to ${o.to_label} on ${o.d}. Once the books are live this must be Lumina's earned fees for that period, or it's owners' money leaving trust.` });
+      } else {
+        await ex({ kind: "trust_withdrawal_unidentified", severity: "HIGH", subjectType: "bank_transaction", subjectId: o.id,
+          dedupeKey: `bank_transaction:${o.id}:unidentified`, amountAtRiskMinor: amt,
+          title: `${formatMinor(amt)} left the trust account on ${o.d} to "${o.description}", and we can't tell who that is. Say which owner or vendor it paid.` });
+      }
+    }
+  }
+
+  // Link Airbnb deposits to Airbnb payouts: exact amount, deposit between the payout day (−1) and arriving-by day (+3),
+  // and only when the pairing is unique both ways.
+  const deposits = (await tx.query(
+    `SELECT b.id, b.posted_on::text AS d, b.amount_minor, b.description FROM bank_transaction b
+      WHERE b.tenant_id=$1 AND b.financial_account_id=$2 AND b.counterparty_kind='AIRBNB' AND b.amount_minor > 0
+        AND b.posted_on BETWEEN $3 AND $4
+        AND NOT EXISTS (SELECT 1 FROM payout_bank_match m WHERE m.tenant_id=b.tenant_id AND m.bank_transaction_id=b.id)`,
+    [tenantId, account.id, st.periodStart, st.periodEnd])).rows;
+  const candidatesFor = async (dep: any) => (await tx.query(
+    `SELECT o.id FROM ota_payout o WHERE o.tenant_id=$1 AND o.financial_account_id=$2 AND o.paid_out_minor=$3
+        AND $4::date BETWEEN o.payout_date - 1 AND coalesce(o.arriving_date, o.payout_date + 7) + 3
+        AND NOT EXISTS (SELECT 1 FROM payout_bank_match m WHERE m.tenant_id=o.tenant_id AND m.ota_payout_id=o.id)`,
+    [tenantId, account.id, dep.amount_minor, dep.d])).rows.map((r) => r.id as string);
+  for (const dep of deposits) {
+    const cands = await candidatesFor(dep);
+    if (cands.length === 1) {
+      const back = deposits.filter((o) => o.amount_minor === dep.amount_minor && o.id !== dep.id);
+      let rivals = 0;
+      for (const o of back) if ((await candidatesFor(o)).includes(cands[0]!)) rivals++;
+      if (rivals === 0) {
+        await tx.query("INSERT INTO payout_bank_match (tenant_id, ota_payout_id, bank_transaction_id, method) VALUES ($1,$2,$3,'exact_amount_in_window')",
+          [tenantId, cands[0], dep.id]);
+        stats.payoutsMatched++;
+        continue;
+      }
+    }
+    if (cands.length > 1) {
+      await ex({ kind: "bank_match_ambiguous", severity: "MEDIUM", subjectType: "bank_transaction", subjectId: dep.id,
+        dedupeKey: `bank_transaction:${dep.id}:ambiguous`, amountAtRiskMinor: BigInt(dep.amount_minor),
+        title: `The ${formatMinor(BigInt(dep.amount_minor))} Airbnb deposit on ${dep.d} fits ${cands.length} Airbnb payouts. Pick the right one.` });
+      continue;
+    }
+    stats.airbnbDepositsUnmatched++;
+    const other = /AIRBNB\s+(\d{4})/i.exec(dep.description)?.[1];
+    await ex({ kind: "airbnb_deposit_not_in_export", severity: "MEDIUM", subjectType: "bank_transaction", subjectId: dep.id,
+      dedupeKey: `bank_transaction:${dep.id}:not_in_export`, amountAtRiskMinor: BigInt(dep.amount_minor),
+      title: `${formatMinor(BigInt(dep.amount_minor))} from Airbnb ("${dep.description}") reached the trust account on ${dep.d}, but it isn't in the Airbnb export we have${other ? ` (it looks like a second Airbnb account, ending ${other})` : ""}. Upload that account's export so we can tell which home it's for.` });
+  }
+
+  // Payouts Airbnb says it sent to this account during the statement, with no deposit.
+  const missing = (await tx.query(
+    `SELECT o.id, o.payout_date::text AS pd, o.arriving_date::text AS ad, o.paid_out_minor FROM ota_payout o
+      WHERE o.tenant_id=$1 AND o.financial_account_id=$2 AND o.payout_date >= $3::date - 1
+        AND coalesce(o.arriving_date, o.payout_date + 7) + 3 <= $4
+        AND NOT EXISTS (SELECT 1 FROM payout_bank_match m WHERE m.tenant_id=o.tenant_id AND m.ota_payout_id=o.id)`,
+    [tenantId, account.id, st.periodStart, st.periodEnd])).rows;
+  for (const m of missing) {
+    stats.payoutsNotInBank++;
+    await ex({ kind: "airbnb_payout_not_in_bank", severity: "HIGH", subjectType: "ota_payout", subjectId: m.id,
+      dedupeKey: `ota_payout:${m.id}:not_in_bank`, amountAtRiskMinor: BigInt(m.paid_out_minor),
+      title: `Airbnb says it sent ${formatMinor(BigInt(m.paid_out_minor))} to ${account.label} on ${m.pd} (due by ${m.ad}), but no matching deposit is on the bank statement.` });
+  }
 }

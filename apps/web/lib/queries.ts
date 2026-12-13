@@ -143,3 +143,24 @@ export async function openingData() {
     return { summary, rows, asOf, start };
   });
 }
+
+/** Bank page: connections, balances, and recent bank lines with what each one was matched to. */
+export async function bankOverview() {
+  return inTenant(async (tx, t) => {
+    const connections = (await tx.query(
+      `SELECT i.environment, i.institution_name, i.last_synced_at, a.name, a.mask, a.current_balance_minor, a.balance_as_of, fa.label
+         FROM plaid_item i JOIN plaid_account a ON a.tenant_id=i.tenant_id AND a.plaid_item_id=i.id
+         LEFT JOIN financial_account fa ON fa.tenant_id=a.tenant_id AND fa.id=a.financial_account_id
+        WHERE i.tenant_id=$1 ORDER BY i.created_at, a.mask`, [t])).rows;
+    const lines = (await tx.query(
+      `SELECT b.posted_on::text AS d, b.description, b.amount_minor, b.source, b.provider_txn_id IS NOT NULL AS via_plaid, b.counterparty_kind,
+              fa.label AS account, p.display_name AS owner, o.reference_code, o.payout_date::text AS payout_date, to_fa.label AS to_account
+         FROM bank_transaction b JOIN financial_account fa ON fa.tenant_id=b.tenant_id AND fa.id=b.financial_account_id
+         LEFT JOIN party p ON p.tenant_id=b.tenant_id AND p.id=b.counterparty_party_id
+         LEFT JOIN financial_account to_fa ON to_fa.tenant_id=b.tenant_id AND to_fa.id=b.counterparty_account_id
+         LEFT JOIN payout_bank_match m ON m.tenant_id=b.tenant_id AND m.bank_transaction_id=b.id
+         LEFT JOIN ota_payout o ON o.tenant_id=m.tenant_id AND o.id=m.ota_payout_id
+        WHERE b.tenant_id=$1 ORDER BY b.posted_on DESC, b.amount_minor DESC LIMIT 200`, [t])).rows;
+    return { connections, lines, plaidReady: Boolean(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET && process.env.LUMINA_SECRET_KEY), plaidEnv: process.env.PLAID_ENV ?? "sandbox" };
+  });
+}
