@@ -14,6 +14,7 @@ import {
 } from "../identity/registry.js";
 import { CONNECTOR_VERSION, mapListing, mapReservation } from "./mapper.js";
 import { checkPropertySetup } from "../identity/operating-model.js";
+import { syncOwnershipFromLinks } from "../identity/ownership.js";
 import type { TenantHandles } from "../tenant/bootstrap.js";
 
 export interface GuestySource {
@@ -136,18 +137,11 @@ export async function syncGuesty(db: pg.Pool, t: TenantHandles, source: GuestySo
           }
         }
 
-        // Ownership: one linked Guesty owner → 100% share from the listing's start; several → a person sets shares.
-        const linked = l.ownerIds.filter((o) => ownerParty.has(o));
-        if (linked.length === 1) {
-          const exists = await tx.query("SELECT 1 FROM ownership WHERE tenant_id=$1 AND property_id=$2", [tenantId, propertyId]);
-          if (!exists.rowCount) {
-            await createOwnership(tx, tenantId, { propertyId, ownerPartyId: ownerParty.get(linked[0]!)!, shareBps: 10000, validFrom });
-            stats.ownershipsCreated++;
-          }
-        } else if (linked.length > 1) {
-          await ex(tx, { kind: "ownership_shares_needed", severity: "MEDIUM", propertyId, subjectType: "property", subjectId: propertyId,
-            dedupeKey: `property:${propertyId}:ownership_shares`, title: `${l.displayName}: ${linked.length} owners linked in Guesty; ownership shares must be set` });
-        }
+        // Ownership from the owners linked to the listing in Guesty.
+        const linked = l.ownerIds.filter((o) => ownerParty.has(o)).map((o) => ownerParty.get(o)!);
+        const r = await syncOwnershipFromLinks(tx, tenantId, { propertyId, displayName: l.displayName, ownerPartyIds: linked, validFrom });
+        stats.ownershipsCreated += r.created;
+        if (r.exceptionOpened) stats.exceptionsOpened++;
 
         // Property-first: every active property needs its operating model before anything posts.
         if (l.status === "active" && !(await operatingModelOn(tx, tenantId, propertyId, today))) {

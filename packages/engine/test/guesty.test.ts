@@ -58,14 +58,16 @@ describe("Guesty sync (read-only ingestion)", () => {
 
   it("builds properties, crosswalks, owners and reservations, and opens the right exceptions", async () => {
     const s = await syncGuesty(db, t, source([airbnbReservation(), airbnbReservation({ id: "R-X", listingId: "L-UNKNOWN" })]));
-    expect(s).toMatchObject({ listings: 3, propertiesCreated: 3, ownersCreated: 2, ownershipsCreated: 1, reservationsCreated: 2, reservationVersionsAdded: 2 });
+    expect(s).toMatchObject({ listings: 3, propertiesCreated: 3, ownersCreated: 2, ownershipsCreated: 3, reservationsCreated: 2, reservationVersionsAdded: 2 });
     await withTenant(db, t.tenantId, async (tx) => {
       const kinds = (await tx.query("SELECT kind, count(*)::int n FROM exception GROUP BY kind ORDER BY kind")).rows;
       expect(kinds).toEqual([
         { kind: "operating_model_missing", n: 2 }, // two active listings
-        { kind: "ownership_shares_needed", n: 1 }, // listing C has two owners
+        { kind: "ownership_shares_assumed", n: 1 }, // listing C has two owners: split equally, confirm
         { kind: "reservation_property_unmapped", n: 1 },
       ]);
+      const shares = await tx.query("SELECT o.share_bps FROM ownership o JOIN property p ON p.id=o.property_id WHERE p.display_name='Twin Pines' ORDER BY 1");
+      expect(shares.rows.map((r) => r.share_bps)).toEqual([5000, 5000]); // two linked owners → equal split, flagged to confirm
       const os = await tx.query("SELECT count(*)::int n FROM property_external_id WHERE provider='lumina_os'");
       expect(os.rows[0].n).toBe(1);
       const raw = await tx.query("SELECT payload::text FROM raw_object WHERE object_type='reservation'");
