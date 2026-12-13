@@ -1,0 +1,99 @@
+import "server-only";
+import { inTenant } from "./db";
+
+export const MODEL_LABELS: Record<string, string> = {
+  CUSTODIAL: "Managed for owner (payouts into Lumina trust)",
+  NON_CUSTODIAL_SPLIT: "Co-hosted (owner paid directly, Lumina gets its split)",
+  NON_CUSTODIAL_INVOICE: "Co-hosted (owner paid directly, Lumina invoices its fee)",
+  ARBITRAGE: "Lumina's own lease (arbitrage)",
+  EXCLUDED: "Not Lumina's money (kept out of the books)",
+};
+
+export interface PropertyRow {
+  id: string; name: string; state: string | null; status: string; model: string | null;
+  owners: number; stays: number; payoutMinor: bigint; upcoming: number; problems: number;
+}
+
+export async function listProperties(year: number): Promise<PropertyRow[]> {
+  return inTenant(async (tx, t) => {
+    const r = await tx.query(
+      `SELECT p.id, p.display_name, p.address->>'state' AS state, p.status,
+              (SELECT operating_model FROM management_agreement m WHERE m.tenant_id = p.tenant_id AND m.property_id = p.id
+                 AND m.valid_from <= current_date AND (m.valid_to IS NULL OR m.valid_to > current_date)) AS model,
+              (SELECT count(*) FROM ownership o WHERE o.tenant_id = p.tenant_id AND o.property_id = p.id
+                 AND o.valid_from <= current_date AND (o.valid_to IS NULL OR o.valid_to > current_date))::int AS owners,
+              count(r.id) FILTER (WHERE r.status = 'confirmed' AND extract(year FROM r.check_out) = $2)::int AS stays,
+              COALESCE(sum(rv.expected_payout_minor) FILTER (WHERE r.status = 'confirmed' AND extract(year FROM r.check_out) = $2), 0) AS payout,
+              count(r.id) FILTER (WHERE r.status = 'confirmed' AND r.check_out > current_date)::int AS upcoming,
+              (SELECT count(*) FROM exception e WHERE e.tenant_id = p.tenant_id AND e.property_id = p.id AND e.status = 'OPEN')::int AS problems
+         FROM property p
+         LEFT JOIN reservation r ON r.tenant_id = p.tenant_id AND r.property_id = p.id
+         LEFT JOIN reservation_version rv ON rv.tenant_id = r.tenant_id AND rv.reservation_id = r.id AND rv.version = r.current_version
+        WHERE p.tenant_id = $1
+        GROUP BY p.tenant_id, p.id
+        ORDER BY (p.status = 'active') DESC, payout DESC, p.display_name`,
+      [t, year],
+    );
+    return r.rows.map((x) => ({
+      id: x.id, name: x.display_name, state: x.state, status: x.status, model: x.model, owners: x.owners,
+      stays: x.stays, payoutMinor: BigInt(x.payout), upcoming: x.upcoming, problems: x.problems,
+    }));
+  });
+}
+
+export async function getProperty(id: string) {
+  return inTenant(async (tx, t) => {
+    const p = (await tx.query("SELECT * FROM property WHERE tenant_id=$1 AND id=$2", [t, id])).rows[0];
+    if (!p) return null;
+    const ids = (await tx.query(
+      "SELECT provider, external_type, external_id, valid_from::text, valid_to::text FROM property_external_id WHERE tenant_id=$1 AND property_id=$2 ORDER BY provider", [t, id])).rows;
+    const aliases = (await tx.query(
+      "SELECT alias, alias_kind, source FROM property_alias WHERE tenant_id=$1 AND property_id=$2 ORDER BY alias_kind", [t, id])).rows;
+    const owners = (await tx.query(
+      `SELECT pa.display_name, o.share_bps, o.valid_from::text, o.valid_to::text FROM ownership o
+         JOIN party pa ON pa.tenant_id=o.tenant_id AND pa.id=o.owner_party_id
+        WHERE o.tenant_id=$1 AND o.property_id=$2 ORDER BY o.valid_from`, [t, id])).rows;
+    const models = (await tx.query(
+      `SELECT m.operating_model, m.valid_from::text, m.valid_to::text, a.name AS confirmed_by, m.created_at
+         FROM management_agreement m JOIN actor a ON a.tenant_id=m.tenant_id AND a.id=m.confirmed_by
+        WHERE m.tenant_id=$1 AND m.property_id=$2 ORDER BY m.valid_from`, [t, id])).rows;
+    const reservations = (await tx.query(
+      `SELECT r.id, r.confirmation_code, r.channel, r.status, r.check_in::text, r.check_out::text, r.nights, r.current_version,
+              rv.expected_payout_minor, rv.components
+         FROM reservation r JOIN reservation_version rv ON rv.tenant_id=r.tenant_id AND rv.reservation_id=r.id AND rv.version=r.current_version
+        WHERE r.tenant_id=$1 AND r.property_id=$2 AND r.status IN ('confirmed','canceled','closed')
+        ORDER BY r.check_in DESC LIMIT 60`, [t, id])).rows;
+    const problems = (await tx.query(
+      "SELECT kind, severity, title, opened_at FROM exception WHERE tenant_id=$1 AND property_id=$2 AND status='OPEN' ORDER BY severity, opened_at", [t, id])).rows;
+    return { p, ids, aliases, owners, models, reservations, problems };
+  });
+}
+
+export async function listProblems() {
+  return inTenant(async (tx, t) => {
+    const summary = (await tx.query(
+      `SELECT kind, severity, count(*)::int AS n, COALESCE(sum(amount_at_risk_minor), 0) AS at_risk
+         FROM exception WHERE tenant_id=$1 AND status='OPEN' GROUP BY 1,2
+        ORDER BY CASE severity WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 3 ELSE 4 END, n DESC`, [t])).rows;
+    const items = (await tx.query(
+      `SELECT e.id, e.kind, e.severity, e.title, e.amount_at_risk_minor, e.property_id, p.display_name AS property
+         FROM exception e LEFT JOIN property p ON p.tenant_id=e.tenant_id AND p.id=e.property_id
+        WHERE e.tenant_id=$1 AND e.status='OPEN'
+        ORDER BY CASE e.severity WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 3 ELSE 4 END, e.kind, e.opened_at
+        LIMIT 300`, [t])).rows;
+    return { summary, items };
+  });
+}
+
+export async function booksOverview() {
+  const { trialBalance, checkInvariants } = await import("@lumina/engine/ledger/invariants");
+  return inTenant(async (tx, t) => {
+    const entities = (await tx.query("SELECT id, name FROM legal_entity WHERE tenant_id=$1 ORDER BY name", [t])).rows;
+    const out = [];
+    for (const e of entities) out.push({ entity: e.name as string, rows: await trialBalance(tx, t, e.id) });
+    const violations = await checkInvariants(tx, t);
+    const lastSync = (await tx.query(
+      "SELECT status, started_at, finished_at, stats FROM sync_run WHERE tenant_id=$1 ORDER BY started_at DESC LIMIT 1", [t])).rows[0];
+    return { books: out, violations, lastSync };
+  });
+}

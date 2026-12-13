@@ -1,0 +1,31 @@
+{
+  "name": "@lumina/engine",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "migrate": "tsx src/cli/migrate.ts",
+    "seed": "tsx src/cli/seed.ts",
+    "guesty:sync": "tsx src/cli/guesty-sync.ts",
+    "report": "tsx src/cli/report.ts",
+    "apply-models": "tsx src/cli/apply-operating-models.ts"
+  },
+  "dependencies": {
+    "pg": "^8.23.1",
+    "uuid": "^14.0.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "fast-check": "^4.11.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "exports": {
+    "./*": "./src/*.ts"
+  }
+}
