@@ -4,7 +4,8 @@ import { createPool, withTenant, type Tx } from "@lumina/engine/db/pool";
 
 const g = globalThis as unknown as { __luminaPool?: pg.Pool; __luminaTenant?: string };
 
-function pool(): pg.Pool {
+/** The shared pool, without looking up the tenant (the daily job creates it on a new database). */
+export function pool(): pg.Pool {
   if (!g.__luminaPool) g.__luminaPool = createPool();
   return g.__luminaPool;
 }
