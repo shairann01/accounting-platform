@@ -147,6 +147,12 @@ export async function postEvent(
     return { status: "duplicate", eventId: existing.rows[0].id };
   }
 
+  const start = (await tx.query("SELECT books_start::text AS d FROM legal_entity WHERE tenant_id=$1 AND id=$2",
+    [tenantId, ev.legalEntityId])).rows[0]?.d as string | null | undefined;
+  if (start && ev.naturalDate < start) {
+    throw new LedgerError(`The books start on ${start}; ${ev.naturalDate} is before that, so it is kept as evidence and not posted`);
+  }
+
   const books = await loadBooks(tx, tenantId, ev.legalEntityId);
   const resolved = lines.map((l) => {
     const b = books.get(l.book);
@@ -218,7 +224,7 @@ export async function postedStreamLines(tx: Tx, tenantId: string, streamKey: str
 export async function postDesiredState(
   tx: Tx,
   tenantId: string,
-  ev: Omit<EventSpec, "idempotencyKey" | "streamKey" | "entryKind"> & { streamKey: string },
+  ev: Omit<EventSpec, "idempotencyKey" | "streamKey" | "entryKind"> & { streamKey: string; firstEntryKind?: "STANDARD" | "OPENING" },
   desired: LineSpec[],
   opts: { allowSoftClosed?: boolean } = {},
 ): Promise<PostResult> {
@@ -234,7 +240,7 @@ export async function postDesiredState(
     {
       ...ev,
       idempotencyKey: `${ev.streamKey}#${target}#${posted.length ? sha256(posted).toString("hex").slice(0, 12) : "0"}`,
-      entryKind: posted.length ? "ADJUSTMENT" : "STANDARD",
+      entryKind: posted.length ? "ADJUSTMENT" : ev.firstEntryKind ?? "STANDARD",
     },
     delta,
     opts,

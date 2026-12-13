@@ -11,6 +11,18 @@ const KIND_LABELS: Record<string, string> = {
   ota_resolution_adjustment: "Airbnb Resolution Center item to review",
   unknown_fee_type: "Fee type not recognised",
   guesty_amount_rounded: "Amount had extra decimals",
+  owner_money_outside_trust: "Owner's money paid outside the trust account",
+  non_owner_money_in_trust: "Non-owner money paid into the trust account",
+  payout_does_not_tie: "Airbnb payout doesn't add up",
+  payout_account_unknown: "Payout to an account we don't know",
+  airbnb_listing_not_in_guesty: "Airbnb bookings not found in Guesty",
+  airbnb_code_ambiguous: "Airbnb booking matches several reservations",
+  airbnb_amount_differs: "Airbnb paid a different amount than Guesty expected",
+  payout_changed_in_export: "Airbnb payout changed in a newer export",
+  owner_payouts_not_seen: "Managed home paid outside this Airbnb account",
+  ownership_shares_assumed: "Co-owner shares assumed equal",
+  opening_trust_shortfall: "Starting balances: trust account short",
+  opening_trust_unexplained: "Starting balances: extra money in trust",
 };
 
 export default async function ProblemsPage() {

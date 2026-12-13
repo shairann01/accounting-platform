@@ -3,7 +3,8 @@
   "_notes": {
     "Puerto Rico - La Rada- Ashford": "All money goes to a family member; Lumina takes nothing. Kept out of Lumina's books (EXCLUDED).",
     "Schaumburg": "B assumed to be an Airbnb/OTA split (NON_CUSTODIAL_SPLIT); switch to NON_CUSTODIAL_INVOICE if Lumina invoices the owner instead.",
-    "Urb Lourdes 665 Calle- PR": "Same assumption as Schaumburg."
+    "Urb Lourdes 665 Calle- PR": "Same assumption as Schaumburg.",
+    "Scottsdale": "C (Lumina's own lease), per Shariann 2026-12-13. Given up in December 2026; working end date is the day after the last Airbnb stay ended (2026-12-01)."
   },
   "homes": {
     "Bayview": "ARBITRAGE",
@@ -23,6 +24,10 @@
     "Lake Norman": "CUSTODIAL",
     "Alaska Glacier": "CUSTODIAL",
     "Nestucca Bay – 7330 Kingfisher": "CUSTODIAL",
-    "Pavone Way": "CUSTODIAL"
+    "Pavone Way": "CUSTODIAL",
+    "Scottsdale": {
+      "model": "ARBITRAGE",
+      "until": "2026-12-02"
+    }
   }
 }
