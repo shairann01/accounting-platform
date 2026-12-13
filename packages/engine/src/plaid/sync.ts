@@ -13,17 +13,18 @@ import { seal, unseal } from "./secret-box.js";
 import type { PlaidAccount, PlaidClient, PlaidTxn } from "./client.js";
 
 /** Matches a Plaid account to a known Lumina account by its last four digits and kind. */
-async function mapAccount(tx: Tx, tenantId: string, a: PlaidAccount): Promise<string | null> {
-  if (!a.mask) return null;
+async function mapAccount(tx: Tx, tenantId: string, a: PlaidAccount, env: string): Promise<string | null> {
+  // Plaid's sandbox test bank uses made-up numbers (its checking account ends 0000, like our real trust account), so sandbox accounts are never linked to real ones.
+  if (env !== "production" || !a.mask) return null;
   const instrument = a.subtype === "savings" ? "SAVINGS" : a.type === "depository" ? "CHECKING" : null;
   if (!instrument) return null;
   const r = (await tx.query("SELECT id FROM financial_account WHERE tenant_id=$1 AND last4=$2 AND instrument=$3", [tenantId, a.mask, instrument])).rows;
   return r.length === 1 ? r[0].id : null;
 }
 
-async function upsertAccounts(tx: Tx, tenantId: string, itemRowId: string, accounts: PlaidAccount[]) {
+async function upsertAccounts(tx: Tx, tenantId: string, itemRowId: string, accounts: PlaidAccount[], env: string) {
   for (const a of accounts) {
-    const fa = await mapAccount(tx, tenantId, a);
+    const fa = await mapAccount(tx, tenantId, a, env);
     const cur = a.balances.current === null ? null : jsonNumberToMinor(a.balances.current, a.balances.iso_currency_code ?? "USD").amountMinor;
     const avail = a.balances.available === null ? null : jsonNumberToMinor(a.balances.available, a.balances.iso_currency_code ?? "USD").amountMinor;
     await tx.query(
@@ -33,7 +34,7 @@ async function upsertAccounts(tx: Tx, tenantId: string, itemRowId: string, accou
          financial_account_id=coalesce(plaid_account.financial_account_id, EXCLUDED.financial_account_id),
          current_balance_minor=EXCLUDED.current_balance_minor, available_balance_minor=EXCLUDED.available_balance_minor, balance_as_of=now()`,
       [tenantId, itemRowId, a.account_id, a.mask, a.name, a.subtype, fa, cur, avail]);
-    if (!fa) {
+    if (!fa && env === "production") {
       await openException(tx, tenantId, { kind: "plaid_account_unknown", severity: "LOW", subjectType: "plaid_account", subjectId: a.account_id,
         dedupeKey: `plaid_account_unknown:${a.account_id}`,
         title: `A connected bank account "${a.name}" ending ${a.mask ?? "?"} isn't on our list of accounts, so its transactions are ignored. Tell us what it's for if it matters.` });
@@ -52,12 +53,12 @@ export async function connectPlaidItem(db: pg.Pool, tenantId: string, client: Pl
     else await tx.query(
       "INSERT INTO plaid_item (tenant_id, id, environment, item_id, institution_name, access_token_enc, connected_by) VALUES ($1,$2,$3,$4,$5,$6,$7)",
       [tenantId, id, client.env, item_id, acc.item?.institution_name ?? acc.item?.institution_id ?? null, seal(access_token), by]);
-    await upsertAccounts(tx, tenantId, id, acc.accounts);
+    await upsertAccounts(tx, tenantId, id, acc.accounts, client.env);
     return { plaidItemId: id, accounts: acc.accounts.map((a) => ({ name: a.name, mask: a.mask })) };
   });
 }
 
-export interface PlaidSyncStats extends BankImportStats { pendingSkipped: number; attachedToStatementLines: number; removedByBank: number; changedByBank: number }
+export interface PlaidSyncStats extends BankImportStats { seenAtBank: number; pendingSkipped: number; attachedToStatementLines: number; removedByBank: number; changedByBank: number }
 
 /** Pulls everything new since the last sync for one connection. Safe to run as often as needed. */
 export async function syncPlaidItem(db: pg.Pool, tenantId: string, client: PlaidClient, plaidItemId: string, now = new Date()): Promise<PlaidSyncStats> {
@@ -85,9 +86,9 @@ export async function syncPlaidItem(db: pg.Pool, tenantId: string, client: Plaid
   const balances = await client.balances(token);
 
   return withTenant(db, tenantId, async (tx) => {
-    const stats: PlaidSyncStats = { transactions: 0, new: 0, payoutsMatched: 0, airbnbDepositsUnmatched: 0, payoutsNotInBank: 0, ownerPayments: 0,
+    const stats: PlaidSyncStats = { seenAtBank: added.length + modified.length, transactions: 0, new: 0, payoutsMatched: 0, airbnbDepositsUnmatched: 0, payoutsNotInBank: 0, ownerPayments: 0,
       transfersOut: 0, problemsOpened: 0, pendingSkipped: 0, attachedToStatementLines: 0, removedByBank: 0, changedByBank: 0 };
-    await upsertAccounts(tx, tenantId, plaidItemId, balances.accounts);
+    await upsertAccounts(tx, tenantId, plaidItemId, balances.accounts, client.env);
     const accountMap = new Map((await tx.query(
       `SELECT pa.account_id, fa.id, fa.label, fa.purpose FROM plaid_account pa JOIN financial_account fa ON fa.tenant_id=pa.tenant_id AND fa.id=pa.financial_account_id
         WHERE pa.tenant_id=$1 AND pa.plaid_item_id=$2`, [tenantId, plaidItemId])).rows.map((r) => [r.account_id as string, r]));
