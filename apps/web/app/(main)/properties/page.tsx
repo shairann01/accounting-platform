@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { photoBg } from "@/components/ledger-ui";
 import { listProperties } from "@/lib/queries";
 import { maybeTenantId } from "@/lib/db";
 import { usd } from "@/lib/format";
@@ -43,12 +44,10 @@ export default async function PropertiesPage({ searchParams }: { searchParams: P
     {visible.length === 0 ? <Empty title="No homes match">Try another filter or clear the search.</Empty> : (
       <div className="homes">
         {visible.map((r) => {
-          const tone = r.model ? MODEL_SHORT[r.model]?.cls ?? "ghost" : r.status === "active" ? "warn" : "ghost";
-          const [bg, fg] = BADGE_COLORS[tone] ?? BADGE_COLORS.ghost;
           return (
             <Link key={r.id} href={`/properties/${r.id}`} className={`home${r.status !== "active" ? " inactive" : ""}`}>
+              <div style={{ ...photoBg(r.photoUrl), height: 120, margin: "-16px -16px 0", borderRadius: "16px 16px 0 0" }} aria-hidden="true" />
               <div className="home-top">
-                <span className="home-badge" style={{ background: bg, color: fg }}>{initials(r.name)}</span>
                 <div style={{ minWidth: 0 }}>
                   <div className="home-name">{r.name}</div>
                   <div className="home-meta">{r.state ?? "No state"} · {r.owners ? `${r.owners} owner${r.owners > 1 ? "s" : ""}` : r.model === "ARBITRAGE" ? "Lumina's lease" : "no owner"}</div>

@@ -11,7 +11,7 @@ const sevTone = (s: string) => (s === "HIGH" || s === "CRITICAL" ? "bad" : s ===
 const SEV_WORD: Record<string, string> = { CRITICAL: "Urgent", HIGH: "Urgent", MEDIUM: "Soon", LOW: "When you can", INFO: "FYI" };
 
 export default async function InboxPage() {
-  if (!(await maybeTenantId()) || !(await shellCounts()).ready) return (<><PageHeader title="Inbox" /><WaitingForGuesty /></>);
+  if (!(await maybeTenantId()) || !(await shellCounts()).ready) return (<><PageHeader title="Still open" /><WaitingForGuesty /></>);
   const { items } = await listProblems();
   const groups = new Map<string, any[]>();
   for (const e of items) { const g = groups.get(e.kind) ?? []; g.push(e); groups.set(e.kind, g); }
@@ -20,7 +20,7 @@ export default async function InboxPage() {
   const urgent = items.filter((e: any) => e.severity === "HIGH" || e.severity === "CRITICAL").length;
   const atRisk = items.reduce((s: bigint, e: any) => s + (e.amount_at_risk_minor != null ? BigInt(e.amount_at_risk_minor) : 0n), 0n);
   return (<>
-    <PageHeader title="Inbox" sub="Things the system won't guess about. Each one waits for a person; nothing is assigned automatically." />
+    <PageHeader title="Still open" sub="Things the system won't guess about. Each one waits for a person; nothing is assigned automatically." />
     {items.length === 0 ? <Empty title="All clear" icon={<Icon.check />}>Nothing needs a person right now.</Empty> : (<>
       <div className="stats">
         <Stat label="Open items" value={items.length} />

@@ -17,6 +17,13 @@ export interface MappedListing {
   ownerIds: string[];
   luminaOsIds: string[];
   isListed: boolean;
+  /** Cover photo (public listing image on Guesty's image host), or null. */
+  photoUrl: string | null;
+}
+
+function listingPhoto(l: any): string | null {
+  const u = l?.picture?.regular ?? l?.picture?.large ?? l?.picture?.thumbnail;
+  return typeof u === "string" && /^https:\/\/assets\.guesty\.com\//.test(u) ? u : null;
 }
 
 export function mapListing(l: any): MappedListing {
@@ -35,6 +42,7 @@ export function mapListing(l: any): MappedListing {
     ownerIds: Array.isArray(l.owners) ? l.owners.map(String) : [],
     luminaOsIds: tags.filter((t) => /^lumina-os-/.test(t)).map((t) => t.replace(/^lumina-os-/, "")),
     isListed: !!l.isListed,
+    photoUrl: listingPhoto(l),
   };
 }
 

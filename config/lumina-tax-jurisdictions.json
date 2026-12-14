@@ -1,0 +1,191 @@
+{
+ "_note": "Lodging-tax facts per home's location, researched 2026-12-14 from the linked pages. 'confirmed' false = check with the city or county before filing. Rates are percents of rent and fees. Lumina files these itself; Ledger only adds them up.",
+ "jurisdictions": [
+  {
+   "id": "manhattan-beach-ca",
+   "match": {
+    "city": "Manhattan Beach",
+    "state": "California"
+   },
+   "name": "Manhattan Beach transient occupancy tax",
+   "ratePct": 14,
+   "frequency": "monthly",
+   "dueRule": "end_of_next_month",
+   "files": "Lumina",
+   "platformCollects": null,
+   "confirmed": true,
+   "dueConfirmed": false,
+   "source": "https://manhattanbeach.gov/departments/finance/revenue-services/transient-occupancy-tax-5063",
+   "note": "14% since July 1, 2023. The city's page doesn't state the due day; confirm with Finance at (310) 802-5559."
+  },
+  {
+   "id": "laguna-beach-ca",
+   "match": {
+    "city": "Laguna Beach",
+    "state": "California"
+   },
+   "name": "Laguna Beach transient occupancy tax",
+   "ratePct": 12,
+   "frequency": "monthly",
+   "dueRule": "end_of_next_month",
+   "files": "Lumina",
+   "platformCollects": null,
+   "confirmed": true,
+   "dueConfirmed": false,
+   "source": "https://ballotpedia.org/Laguna_Beach,_California,_Hotel_Tax_Increase,_Measure_LL_(November_2016)",
+   "note": "12% since Measure LL (2016). Confirm the filing schedule with the city."
+  },
+  {
+   "id": "indio-ca",
+   "match": {
+    "city": "Indio",
+    "state": "California"
+   },
+   "name": "Indio transient occupancy tax",
+   "ratePct": 13,
+   "frequency": "monthly",
+   "dueRule": "end_of_next_month",
+   "files": "Lumina",
+   "platformCollects": null,
+   "confirmed": true,
+   "dueConfirmed": false,
+   "source": "https://indio.org/departments/finance/transient-occupancy-tax",
+   "note": "13% for short-term rentals. Monthly, due by the end of the next month is the city's rule for hotels; confirm it applies to short-term rentals."
+  },
+  {
+   "id": "riverside-county-wine-country",
+   "match": {
+    "city": "Temecula",
+    "state": "California"
+   },
+   "name": "Riverside County TOT + Wine Country TMD",
+   "ratePct": 12,
+   "frequency": "quarterly",
+   "dueRule": "end_of_month_after_quarter",
+   "files": "Lumina",
+   "platformCollects": null,
+   "confirmed": false,
+   "dueConfirmed": true,
+   "source": "https://countytreasurer.org/tax-collector/transient-occupancy-tax",
+   "note": "10% county TOT (quarterly, due the last day of the month after the quarter) plus 2% Wine Country TMD. Applies if the home is in unincorporated wine country, not inside Temecula city limits. Confirm which."
+  },
+  {
+   "id": "soda-springs-ca",
+   "match": {
+    "city": "Soda Springs",
+    "state": "California"
+   },
+   "name": "County transient occupancy tax",
+   "ratePct": null,
+   "frequency": null,
+   "dueRule": null,
+   "files": "Lumina",
+   "platformCollects": null,
+   "confirmed": false,
+   "dueConfirmed": false,
+   "source": "https://www.placer.ca.gov/1429/Transient-Occupancy-Tax",
+   "note": "Soda Springs sits near the Placer and Nevada County line. Confirm which county the home is in and its rate."
+  },
+  {
+   "id": "juneau-ak",
+   "match": {
+    "city": "Juneau",
+    "state": "Alaska"
+   },
+   "name": "Juneau hotel room tax (9%) + sales tax (5%)",
+   "ratePct": 14,
+   "frequency": "quarterly",
+   "dueRule": "end_of_month_after_quarter",
+   "files": "Platform for platform bookings; Lumina for direct",
+   "platformCollects": true,
+   "confirmed": true,
+   "dueConfirmed": true,
+   "source": "https://juneau.org/finance/short-term-rentals",
+   "note": "Since July 1, 2025 Airbnb and Vrbo collect and remit Juneau taxes. Direct bookings: Lumina files quarterly. The 9% room tax is on the nightly rate only; cleaning fees get the 5% sales tax."
+  },
+  {
+   "id": "mooresville-nc",
+   "match": {
+    "city": "Mooresville",
+    "state": "North Carolina"
+   },
+   "name": "NC sales tax + Iredell County fee",
+   "ratePct": 7.25,
+   "frequency": "monthly",
+   "dueRule": "day_20_next_month",
+   "files": "Lumina",
+   "platformCollects": null,
+   "confirmed": false,
+   "dueConfirmed": false,
+   "source": "https://www.strprofitmap.com/regulations/NC/mooresville",
+   "note": "7.25% combined sales tax through NC Department of Revenue. A third-party summary also mentions a 3% Iredell County lease fee due the 15th. Confirm both with the county and the state."
+  },
+  {
+   "id": "tillamook-county-or",
+   "match": {
+    "city": "Pacific City",
+    "state": "Oregon"
+   },
+   "name": "Tillamook County transient lodging tax",
+   "ratePct": 10,
+   "frequency": "quarterly",
+   "dueRule": "end_of_month_after_quarter",
+   "files": "Lumina",
+   "platformCollects": null,
+   "confirmed": true,
+   "dueConfirmed": false,
+   "source": "https://www.tillamookcounty.gov/node/3521",
+   "note": "10% for unincorporated Tillamook County (Pacific City is unincorporated). Oregon's state lodging tax is separate. Quarterly; confirm the due day."
+  },
+  {
+   "id": "edwards-co",
+   "match": {
+    "city": "Edwards",
+    "state": "Colorado"
+   },
+   "name": "Colorado and Eagle County lodging taxes",
+   "ratePct": null,
+   "frequency": null,
+   "dueRule": null,
+   "files": "Lumina",
+   "platformCollects": null,
+   "confirmed": false,
+   "dueConfirmed": false,
+   "source": "https://tax.colorado.gov/short-term-rentals",
+   "note": "Not set up yet. Edwards is unincorporated Eagle County: Colorado state and county sales and lodging taxes apply. Add the rate and schedule from the state's filing account."
+  },
+  {
+   "id": "beaverton-or",
+   "match": {
+    "city": "Beaverton",
+    "state": "Oregon"
+   },
+   "name": "Washington County and Oregon lodging taxes",
+   "ratePct": null,
+   "frequency": null,
+   "dueRule": null,
+   "files": "Lumina",
+   "platformCollects": null,
+   "confirmed": false,
+   "dueConfirmed": false,
+   "source": "https://www.oregon.gov/dor/programs/businesses/pages/lodging.aspx",
+   "note": "Not set up yet. Washington County transient lodging tax plus the Oregon state lodging tax apply. Add the rate and schedule from your filing accounts."
+  },
+  {
+   "id": "co-hosted",
+   "match": {
+    "model": "NON_CUSTODIAL_SPLIT"
+   },
+   "name": "Owner files (co-hosted)",
+   "ratePct": null,
+   "frequency": null,
+   "dueRule": null,
+   "files": "Owner",
+   "platformCollects": null,
+   "confirmed": true,
+   "dueConfirmed": true,
+   "source": null,
+   "note": "The channel pays the owner directly, so the owner (or the platform) handles lodging tax."
+  }
+ ]
+}

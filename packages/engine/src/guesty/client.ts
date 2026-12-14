@@ -111,7 +111,7 @@ export class GuestyClient {
 /** Fields requested from Guesty. Guest personal data (name, email, phone, address) is deliberately not requested. */
 export const LISTING_FIELDS = [
   "_id", "nickname", "title", "address.full", "address.street", "address.city", "address.state", "address.zipcode",
-  "address.country", "timezone", "active", "isListed", "tags", "type", "owners", "createdAt", "accountId",
+  "address.country", "timezone", "active", "isListed", "tags", "type", "owners", "createdAt", "accountId", "picture",
 ].join(" ");
 
 export const RESERVATION_FIELDS = [

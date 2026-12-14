@@ -12,5 +12,12 @@ export const Icon = {
   empty: () => <svg viewBox="0 0 24 24" aria-hidden="true" {...P}><path d="M3 11l9-7 9 7" /><path d="M5 10v10h14V10" /><path d="M9.5 15.5l5-5M14.5 15.5l-5-5" opacity=".6" /></svg>,
   clock: () => <svg viewBox="0 0 24 24" aria-hidden="true" {...P}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>,
   check: () => <svg viewBox="0 0 24 24" aria-hidden="true" {...P}><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>,
+  reconcile: () => <svg viewBox="0 0 24 24" aria-hidden="true" {...P}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9h10M7 13h6M7 17h4" /></svg>,
+  statements: () => <svg viewBox="0 0 24 24" aria-hidden="true" {...P}><path d="M6 3h9l4 4v14H6z" /><path d="M9 11h7M9 15h7M9 7h4" /></svg>,
+  taxes: () => <svg viewBox="0 0 24 24" aria-hidden="true" {...P}><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" /></svg>,
+  reports: () => <svg viewBox="0 0 24 24" aria-hidden="true" {...P}><path d="M5 20V12M10 20V6M15 20v-9M20 20V9" /></svg>,
+  ask: () => <svg viewBox="0 0 24 24" aria-hidden="true" {...P}><path d="M4 5h16v11H9l-5 4z" /></svg>,
+  owner: () => <svg viewBox="0 0 24 24" aria-hidden="true" {...P}><circle cx="12" cy="8" r="3.5" /><path d="M5 20c1-3.6 3.8-5.5 7-5.5s6 1.9 7 5.5" /></svg>,
+  deposits: () => <svg viewBox="0 0 24 24" aria-hidden="true" {...P}><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z" /><path d="M9 12l2 2 4-4" /></svg>,
   chev: () => <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" {...P}><path d="M9 6l6 6-6 6" /></svg>,
 };

@@ -4,6 +4,7 @@ import { getProperty, MODEL_LABELS } from "@/lib/queries";
 import { usd } from "@/lib/format";
 import { ModelPill, PageHeader, Stat } from "@/components/ui";
 import { setModelAction } from "./actions";
+import { Hero } from "@/components/ledger-ui";
 
 const shortDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit", timeZone: "UTC" });
 const STATUS: Record<string, string> = { confirmed: "", canceled: "bad", closed: "ghost" };
@@ -25,9 +26,11 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
   const year = new Date().getFullYear();
   const address = d.p.address?.full ?? [d.p.address?.city, d.p.address?.state].filter(Boolean).join(", ");
   return (<>
-    <div className="muted" style={{ fontSize: 13 }}><Link href="/properties">Properties</Link> / {d.p.display_name}</div>
+    <div className="muted" style={{ fontSize: 13 }}><Link href="/properties">All homes</Link> / {d.p.display_name}</div>
+    <Hero photo={d.p.photo_url}><div><div className="eyebrow">{address || "Home"}</div><h1>{d.p.display_name}</h1></div>
+      <div className="hero-actions"><Link className="btn-ghost-light" href={`/statements?h=${d.p.id}`}>Owner statement</Link><Link className="btn-ghost-light" href={`/stays?home=${d.p.id}`}>Stays</Link></div></Hero>
     <PageHeader
-      title={<span style={{ display: "inline-flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>{d.p.display_name} <ModelPill model={current?.operating_model ?? null} active={d.p.status === "active"} />{d.p.status !== "active" && <span className="pill ghost">{d.p.status}</span>}</span>}
+      title={<span style={{ display: "inline-flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}><ModelPill model={current?.operating_model ?? null} active={d.p.status === "active"} />{d.p.status !== "active" && <span className="pill ghost">{d.p.status}</span>}</span>}
       sub={address || undefined} />
 
     <div className="stats">
