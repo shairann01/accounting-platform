@@ -243,3 +243,60 @@ export async function listOwners() {
       WHERE o.tenant_id=$1 AND o.valid_from <= current_date AND (o.valid_to IS NULL OR o.valid_to > current_date)
       GROUP BY pa.id, pa.display_name ORDER BY pa.display_name`, [t])).rows);
 }
+
+export type StayWhen = "now" | "upcoming" | "past";
+
+/** Confirmed stays for the Stays page. Guest names are never stored, so stays are shown by home, dates and code. */
+export async function listStays(when: StayWhen, channel: string | null, propertyId: string | null) {
+  return inTenant(async (tx, t) => {
+    const cond = when === "now" ? "r.check_in <= current_date AND r.check_out > current_date"
+      : when === "upcoming" ? "r.check_in > current_date" : "r.check_out <= current_date";
+    const order = when === "past" ? "r.check_out DESC" : "r.check_in";
+    const rows = (await tx.query(
+      `SELECT r.id, r.confirmation_code, r.channel, r.check_in::text, r.check_out::text, r.nights, p.id AS property_id, p.display_name AS home,
+              rv.expected_payout_minor,
+              (SELECT operating_model FROM management_agreement m WHERE m.tenant_id=p.tenant_id AND m.property_id=p.id
+                 AND m.valid_from <= r.check_in AND (m.valid_to IS NULL OR m.valid_to > r.check_in)) AS model
+         FROM reservation r JOIN property p ON p.tenant_id=r.tenant_id AND p.id=r.property_id
+         JOIN reservation_version rv ON rv.tenant_id=r.tenant_id AND rv.reservation_id=r.id AND rv.version=r.current_version
+        WHERE r.tenant_id=$1 AND r.status='confirmed' AND ${cond}
+          AND ($2::text IS NULL OR r.channel=$2) AND ($3::uuid IS NULL OR r.property_id=$3)
+        ORDER BY ${order} LIMIT 150`, [t, channel, propertyId])).rows;
+    const counts = (await tx.query(
+      `SELECT count(*) FILTER (WHERE check_in <= current_date AND check_out > current_date)::int AS now,
+              count(*) FILTER (WHERE check_in > current_date)::int AS upcoming,
+              count(*) FILTER (WHERE check_out <= current_date)::int AS past
+         FROM reservation WHERE tenant_id=$1 AND status='confirmed'`, [t])).rows[0];
+    const channels = (await tx.query("SELECT channel, count(*)::int AS n FROM reservation WHERE tenant_id=$1 AND status='confirmed' GROUP BY 1 ORDER BY 2 DESC", [t])).rows;
+    const homes = (await tx.query("SELECT id, display_name FROM property WHERE tenant_id=$1 ORDER BY (status='active') DESC, display_name", [t])).rows;
+    return { rows, counts, channels, homes };
+  });
+}
+
+/** One owner: their homes, this year's stays and expected payouts per home. */
+export async function getOwner(id: string) {
+  return inTenant(async (tx, t) => {
+    const o = (await tx.query("SELECT id, display_name FROM party WHERE tenant_id=$1 AND id=$2 AND kind='OWNER'", [t, id])).rows[0];
+    if (!o) return null;
+    const homes = (await tx.query(
+      `SELECT p.id, p.display_name, p.status, o.share_bps, o.valid_from::text,
+              (SELECT operating_model FROM management_agreement m WHERE m.tenant_id=p.tenant_id AND m.property_id=p.id
+                 AND m.valid_from <= current_date AND (m.valid_to IS NULL OR m.valid_to > current_date)) AS model,
+              (SELECT count(*) FROM reservation r WHERE r.tenant_id=p.tenant_id AND r.property_id=p.id AND r.status='confirmed'
+                 AND extract(year FROM r.check_out)=extract(year FROM current_date))::int AS stays,
+              (SELECT count(*) FROM reservation r WHERE r.tenant_id=p.tenant_id AND r.property_id=p.id AND r.status='confirmed' AND r.check_out > current_date)::int AS upcoming,
+              (SELECT COALESCE(sum(rv.expected_payout_minor),0) FROM reservation r JOIN reservation_version rv ON rv.tenant_id=r.tenant_id AND rv.reservation_id=r.id AND rv.version=r.current_version
+                 WHERE r.tenant_id=p.tenant_id AND r.property_id=p.id AND r.status='confirmed' AND extract(year FROM r.check_out)=extract(year FROM current_date)) AS payout
+         FROM ownership o JOIN property p ON p.tenant_id=o.tenant_id AND p.id=o.property_id
+        WHERE o.tenant_id=$1 AND o.owner_party_id=$2 AND o.valid_from <= current_date AND (o.valid_to IS NULL OR o.valid_to > current_date)
+        ORDER BY p.display_name`, [t, id])).rows;
+    const upcoming = (await tx.query(
+      `SELECT r.check_in::text, r.check_out::text, r.nights, r.channel, p.display_name AS home, p.id AS property_id, rv.expected_payout_minor
+         FROM reservation r JOIN property p ON p.tenant_id=r.tenant_id AND p.id=r.property_id
+         JOIN reservation_version rv ON rv.tenant_id=r.tenant_id AND rv.reservation_id=r.id AND rv.version=r.current_version
+         JOIN ownership o ON o.tenant_id=p.tenant_id AND o.property_id=p.id AND o.owner_party_id=$2
+           AND o.valid_from <= current_date AND (o.valid_to IS NULL OR o.valid_to > current_date)
+        WHERE r.tenant_id=$1 AND r.status='confirmed' AND r.check_out > current_date ORDER BY r.check_in LIMIT 12`, [t, id])).rows;
+    return { o, homes, upcoming };
+  });
+}

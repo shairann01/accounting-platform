@@ -41,7 +41,7 @@ export default async function TodayPage() {
     <div className="stats">
       <Stat label="Needs a person" value={k.open_items} tone={k.urgent ? "bad" : undefined} note={k.urgent ? `${k.urgent} urgent` : "none urgent"} />
       <Stat label="Homes" value={k.active} note={k.unset ? `${k.unset} still need setup` : "all set up"} />
-      <Stat label="Guests staying now" value={k.in_house} note={`${k.arriving} arriving in the next 30 days`} />
+      <Stat label="Guests staying now" value={<Link href="/stays?when=now" style={{ color: "inherit" }}>{k.in_house}</Link>} note={`${k.arriving} arriving in the next 30 days`} />
       <Stat label={`Payouts expected, ${month.split(" ")[0]}`} value={usd(k.month_payout)} note="from Guesty, by check-out" />
     </div>
 

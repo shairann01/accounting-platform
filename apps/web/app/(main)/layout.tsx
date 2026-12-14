@@ -13,6 +13,7 @@ export default async function MainLayout({ children }: { children: ReactNode }) 
           <div><div className="brand-name">Lumina Books</div><div className="brand-sub">Lumina Holdings</div></div>
         </div>
         <div className="books-tags"><span className="pill trust">Trust</span><span className="pill oper">Operating</span></div>
+        <form className="rail-search" role="search" action="/properties"><input type="search" name="q" placeholder="Find a home" aria-label="Find a home" /></form>
 
         <div className="nav-label">Work</div>
         <NavItem href="/" icon={<Icon.today />} label="Today" />
@@ -23,6 +24,7 @@ export default async function MainLayout({ children }: { children: ReactNode }) 
         <div className="nav-label">Portfolio</div>
         <NavItem href="/properties" icon={<Icon.homes />} label="Properties" count={c.homes} />
         <NavItem href="/owners" icon={<Icon.owners />} label="Owners" count={c.owners} />
+        <NavItem href="/stays" icon={<Icon.clock />} label="Stays" />
 
         <div className="nav-label">Books</div>
         <NavItem href="/books" icon={<Icon.books />} label="Ledger" />

@@ -168,7 +168,7 @@ details.group .row:last-child { border-bottom:0; }
 @media (max-width: 760px) {
   .shell { flex-direction:column; }
   .rail { width:auto; flex:none; height:auto; position:static; flex-direction:row; flex-wrap:nowrap; overflow-x:auto; padding:8px; gap:4px; border-right:0; border-bottom:1px solid var(--line); }
-  .rail .brand, .rail .books-tags, .rail .nav-label, .rail-foot { display:none; }
+  .rail .brand, .rail .books-tags, .rail .nav-label, .rail-foot, .rail-search { display:none; }
   .nav-item { white-space:nowrap; min-height:40px; }
   .page { padding:20px 16px 40px; }
   .ph h1 { font-size:22px; }
@@ -178,3 +178,6 @@ details.group .row:last-child { border-bottom:0; }
 form.model > .card, form.model > .table-wrap { width:100%; }
 details > summary.linkish { cursor:pointer; list-style:none; color:var(--accent); font-weight:500; }
 details > summary.linkish::-webkit-details-marker { display:none; }
+.select { border:1px solid #D0D5DD; border-radius:8px; padding:8px 10px; background:#fff; min-height:38px; width:100%; }
+.rail-search { padding:0 4px 6px; }
+.rail-search input { width:100%; background:var(--bg); border-color:var(--line); }

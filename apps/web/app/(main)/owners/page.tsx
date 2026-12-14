@@ -17,7 +17,7 @@ export default async function OwnersPage() {
               <div className="home-top">
                 <span className="home-badge" style={{ background: bg, color: fg, borderRadius: "50%" }}>{initials(o.display_name)}</span>
                 <div style={{ minWidth: 0 }}>
-                  <div className="home-name">{o.display_name.replace(/\s+/g, " ")}</div>
+                  <Link href={`/owners/${o.id}`} className="home-name" style={{ color: "var(--ink)" }}>{o.display_name.replace(/\s+/g, " ")}</Link>
                   <div className="home-meta">{o.homes.length} home{o.homes.length > 1 ? "s" : ""}</div>
                 </div>
               </div>
