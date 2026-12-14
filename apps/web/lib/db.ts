@@ -18,6 +18,11 @@ async function tenantId(): Promise<string> {
   return g.__luminaTenant;
 }
 
+/** The tenant id, or null before the first sync has created it (the app then shows "waiting for Guesty"). */
+export async function maybeTenantId(): Promise<string | null> {
+  try { return await tenantId(); } catch { return null; }
+}
+
 export async function inTenant<T>(fn: (tx: Tx, tenantId: string) => Promise<T>): Promise<T> {
   const t = await tenantId();
   return withTenant(pool(), t, (tx) => fn(tx, t));
