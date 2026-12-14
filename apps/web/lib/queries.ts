@@ -10,14 +10,14 @@ export const MODEL_LABELS: Record<string, string> = {
 };
 
 export interface PropertyRow {
-  id: string; name: string; state: string | null; status: string; model: string | null;
+  id: string; name: string; state: string | null; status: string; model: string | null; photoUrl: string | null;
   owners: number; stays: number; payoutMinor: bigint; upcoming: number; problems: number;
 }
 
 export async function listProperties(year: number): Promise<PropertyRow[]> {
   return inTenant(async (tx, t) => {
     const r = await tx.query(
-      `SELECT p.id, p.display_name, p.address->>'state' AS state, p.status,
+      `SELECT p.id, p.display_name, p.address->>'state' AS state, p.status, p.photo_url,
               (SELECT operating_model FROM management_agreement m WHERE m.tenant_id = p.tenant_id AND m.property_id = p.id
                  AND m.valid_from <= current_date AND (m.valid_to IS NULL OR m.valid_to > current_date)) AS model,
               (SELECT count(*) FROM ownership o WHERE o.tenant_id = p.tenant_id AND o.property_id = p.id
@@ -35,7 +35,7 @@ export async function listProperties(year: number): Promise<PropertyRow[]> {
       [t, year],
     );
     return r.rows.map((x) => ({
-      id: x.id, name: x.display_name, state: x.state, status: x.status, model: x.model, owners: x.owners,
+      id: x.id, name: x.display_name, state: x.state, status: x.status, model: x.model, photoUrl: x.photo_url, owners: x.owners,
       stays: x.stays, payoutMinor: BigInt(x.payout), upcoming: x.upcoming, problems: x.problems,
     }));
   });
@@ -186,7 +186,7 @@ export async function shellCounts(): Promise<{ homes: number; owners: number; in
         `SELECT (SELECT count(*) FROM property WHERE tenant_id=$1 AND status='active')::int AS homes,
                 (SELECT count(DISTINCT o.owner_party_id) FROM ownership o WHERE o.tenant_id=$1
                    AND o.valid_from <= current_date AND (o.valid_to IS NULL OR o.valid_to > current_date))::int AS owners,
-                (SELECT count(*) FROM exception WHERE tenant_id=$1 AND status='OPEN')::int AS inbox,
+                (SELECT count(*) FROM exception WHERE tenant_id=$1 AND status='OPEN' AND severity IN ('CRITICAL','HIGH','MEDIUM'))::int AS inbox,
                 (SELECT count(*) FROM property WHERE tenant_id=$1)::int AS any_homes`, [t])).rows[0];
       return { homes: r.homes, owners: r.owners, inbox: r.inbox, ready: r.any_homes > 0 };
     });

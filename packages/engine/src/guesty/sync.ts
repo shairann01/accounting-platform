@@ -128,6 +128,7 @@ export async function syncGuesty(db: pg.Pool, t: TenantHandles, source: GuestySo
             [tenantId, propertyId, l.displayName, l.timezone, l.address ? JSON.stringify(l.address) : null, l.status]);
           if (u.rowCount) stats.propertiesUpdated++;
         }
+        await tx.query("UPDATE property SET photo_url=$3 WHERE tenant_id=$1 AND id=$2 AND photo_url IS DISTINCT FROM $3", [tenantId, propertyId, l.photoUrl]);
         listingProperty.set(l.listingId, propertyId);
         for (const a of l.aliases) await addAlias(tx, tenantId, propertyId, { alias: a.alias, kind: a.kind, source: "guesty", validFrom });
         for (const osId of l.luminaOsIds) {

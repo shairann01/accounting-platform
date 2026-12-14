@@ -118,3 +118,12 @@ describe("Guesty client token budget", () => {
     await expect(c.get("/v1/listings")).rejects.toBeInstanceOf(GuestyBudgetError);
   });
 });
+
+describe("listing photo", () => {
+  it("keeps only Guesty-hosted https photos", () => {
+    expect(mapListing({ _id: "a", title: "A", picture: { regular: "https://assets.guesty.com/image/upload/x.jpg" } }).photoUrl)
+      .toBe("https://assets.guesty.com/image/upload/x.jpg");
+    expect(mapListing({ _id: "b", title: "B", picture: { regular: "https://evil.example/x.jpg" } }).photoUrl).toBeNull();
+    expect(mapListing({ _id: "c", title: "C" }).photoUrl).toBeNull();
+  });
+});

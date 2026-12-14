@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { shellCounts } from "@/lib/queries";
 import { Icon } from "@/components/icons";
 import { NavItem } from "./nav";
@@ -8,30 +9,38 @@ export default async function MainLayout({ children }: { children: ReactNode }) 
   return (
     <div className="shell">
       <nav className="rail" aria-label="Main">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">L</span>
-          <div><div className="brand-name">Lumina Books</div><div className="brand-sub">Lumina Holdings</div></div>
-        </div>
-        <div className="books-tags"><span className="pill trust">Trust</span><span className="pill oper">Operating</span></div>
-        <form className="rail-search" role="search" action="/properties"><input type="search" name="q" placeholder="Find a home" aria-label="Find a home" /></form>
+        <Link href="/" className="wordmark" aria-label="Lumina Ledger home">
+          <span className="wm-name">Lumina</span><span className="wm-bar" aria-hidden="true" /><span className="wm-sub">LEDGER</span>
+        </Link>
 
-        <div className="nav-label">Work</div>
+        <div className="nav-label">Run the month</div>
         <NavItem href="/" icon={<Icon.today />} label="Today" />
-        <NavItem href="/problems" icon={<Icon.inbox />} label="Inbox" count={c.inbox} hot={c.inbox > 0} />
+        <NavItem href="/reconcile" icon={<Icon.reconcile />} label="Reconcile" count={c.inbox} hot={c.inbox > 0} also={["/problems"]} />
         <NavItem href="/payouts" icon={<Icon.payouts />} label="Payouts" />
-        <NavItem href="/bank" icon={<Icon.bank />} label="Bank" />
-
-        <div className="nav-label">Portfolio</div>
-        <NavItem href="/properties" icon={<Icon.homes />} label="Properties" count={c.homes} />
-        <NavItem href="/owners" icon={<Icon.owners />} label="Owners" count={c.owners} />
-        <NavItem href="/stays" icon={<Icon.clock />} label="Stays" />
+        <NavItem href="/statements" icon={<Icon.statements />} label="Statements" />
+        <NavItem href="/owners" icon={<Icon.owner />} label="Owners" />
+        <div className="nav-gap" />
 
         <div className="nav-label">Books</div>
         <NavItem href="/books" icon={<Icon.books />} label="Ledger" />
-        <NavItem href="/opening" icon={<Icon.start />} label="Starting balances" />
+        <NavItem href="/bank" icon={<Icon.bank />} label="Bank & cards" />
+        <NavItem href="/taxes" icon={<Icon.taxes />} label="Taxes & 1099" />
+        <NavItem href="/reports" icon={<Icon.reports />} label="Reports" />
+        <NavItem href="/ask" icon={<Icon.ask />} label="Ask Ledger" />
+        <div className="nav-gap" />
+
+        <div className="nav-label">Homes</div>
+        <div className="nav-more">
+          <NavItem href="/properties" icon={<Icon.homes />} label="All homes" count={c.homes} />
+          <NavItem href="/stays" icon={<Icon.clock />} label="Stays" />
+          <NavItem href="/opening" icon={<Icon.start />} label="Starting balances" />
+        </div>
 
         <div className="rail-foot">
-          <span>Read-only from Guesty, Airbnb and the bank. No money moves from here.</span>
+          <div className="rail-user">
+            <span className="avatar" aria-hidden="true">SC</span>
+            <div><b>Shariann Carlo</b><span>Lumina Holdings</span></div>
+          </div>
           <form action="/api/logout" method="post"><button className="linkish" type="submit">Sign out</button></form>
         </div>
       </nav>

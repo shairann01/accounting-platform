@@ -1,41 +1,33 @@
 import Link from "next/link";
-import { listOwners } from "@/lib/queries";
-import { maybeTenantId } from "@/lib/db";
-import { BADGE_COLORS, Empty, ModelPill, PageHeader, WaitingForGuesty, initials } from "@/components/ui";
+import { ownersOverview } from "@/lib/ledger";
+import { usd } from "@/lib/format";
+import { LedgerHeader, Panel, photoBg } from "@/components/ledger-ui";
+import { ModelPill, WaitingForGuesty, initials } from "@/components/ui";
 
 export default async function OwnersPage() {
-  if (!(await maybeTenantId())) return (<><PageHeader title="Owners" /><WaitingForGuesty /></>);
-  const owners = await listOwners();
+  const d = await ownersOverview();
+  const head = (n?: number) => <LedgerHeader eyebrow="Owners" title="Every owner, every home." sub={n != null ? `${n} owners from Guesty. Amounts are this month's preview from the bookings; statements and payouts go live with the January books.` : undefined} />;
+  if (!d) return (<>{head()}<WaitingForGuesty /></>);
   return (<>
-    <PageHeader title="Owners" sub={`${owners.length} owners linked to homes in Guesty. Statements and payouts will appear here once the books start.`} />
-    {owners.length === 0 ? <Empty title="No owners yet">Owners come from Guesty. They appear here after the next morning load.</Empty> : (
-      <div className="homes">
-        {owners.map((o: any) => {
-          const [bg, fg] = BADGE_COLORS.trust;
-          return (
-            <div key={o.id} className="home">
-              <div className="home-top">
-                <span className="home-badge" style={{ background: bg, color: fg, borderRadius: "50%" }}>{initials(o.display_name)}</span>
-                <div style={{ minWidth: 0 }}>
-                  <Link href={`/owners/${o.id}`} className="home-name" style={{ color: "var(--ink)" }}>{o.display_name.replace(/\s+/g, " ")}</Link>
-                  <div className="home-meta">{o.homes.length} home{o.homes.length > 1 ? "s" : ""}</div>
-                </div>
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 6, borderTop: "1px solid var(--line-2)", paddingTop: 10 }}>
-                {o.homes.map((h: any) => (
-                  <div key={h.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                    <Link href={`/properties/${h.id}`}>{h.name}</Link>
-                    <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                      {h.share < 10000 && <span className="muted" style={{ fontSize: 12 }}>{h.share / 100}%</span>}
-                      <ModelPill model={h.model} active={h.status === "active"} />
-                    </span>
-                  </div>
-                ))}
-              </div>
+    {head(d.owners.length)}
+    <div className="homes">
+      {d.owners.map((o: any) => (
+        <Link key={o.id} href={`/owners/${o.id}`} className="home" style={{ padding: 0, overflow: "hidden" }}>
+          <div style={{ ...photoBg(o.homes[0]?.photo), height: 110, position: "relative" }}>
+            <span className="avatar" style={{ position: "absolute", left: 14, bottom: -16, width: 40, height: 40, border: "3px solid #fff" }}>{initials(o.display_name)}</span>
+          </div>
+          <div style={{ padding: "22px 16px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+            <div><div className="home-name">{o.display_name.replace(/\s+/g, " ")}</div>
+              <div className="home-meta">{o.homes.map((h: any) => h.name).join(", ")}</div></div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{o.homes.slice(0, 2).map((h: any) => <ModelPill key={h.id} model={h.model} />)}{o.homes.some((h: any) => h.share < 10000) ? <span className="pill ghost">Co-owned</span> : null}</div>
+            <div className="home-stats">
+              <div><b>{usd(o.month)}</b><span>{d.m.short} preview</span></div>
+              <div><b>{o.upcoming}</b><span>upcoming stays</span></div>
+              <div><b>{o.homes.length}</b><span>{o.homes.length === 1 ? "home" : "homes"}</span></div>
             </div>
-          );
-        })}
-      </div>
-    )}
+          </div>
+        </Link>
+      ))}
+    </div>
   </>);
 }
