@@ -1,8 +1,8 @@
 /* Lumina | Ledger design system: warm cream ground, ink text, soft gold accent, photo heroes (approved mockups, Dec 2026). */
 :root {
   --ink:#1C1A17; --ink-2:#2E2B26; --muted:#6F6A62; --faint:#A39D93;
-  --line:#ECE5DA; --line-2:#F2EDE4; --bg:#FAF7F2; --card:#FFFFFF; --hover:#F6F1E8; --active:#F3EAD7;
-  --gold:#C8AE78; --gold-2:#A88B52; --gold-soft:#F5EEDF; --cream-2:#F7F2E9;
+  --line:#EDE7DD; --line-2:#F3EEE5; --bg:#FFFFFF; --card:#FFFFFF; --hover:#F8F4EC; --active:#F4EEE2;
+  --gold:#C8AE78; --gold-2:#A88B52; --gold-soft:#F5EEDF; --cream-2:#FAF7F1;
   --accent:#8C6D33; --accent-2:#6B5224; --accent-soft:#F5EEDF;
   --ok:#4C6B3A; --ok-bg:#EAF0E2; --warn:#8A6114; --warn-bg:#FBF0DA; --bad:#A6402B; --bad-bg:#FBE9E4;
   --trust:#4C6B3A; --trust-bg:#EAF0E2; --oper:#5A5F8C; --oper-bg:#ECEDF6; --own:#8C6D33; --own-bg:#F5EEDF;
@@ -19,7 +19,7 @@ td.num, th.num { text-align:right; }
 
 /* ---------- App shell ---------- */
 .shell { display:flex; min-height:100vh; }
-.rail { width:232px; flex:0 0 232px; background:var(--bg); border-right:1px solid var(--line); padding:22px 16px 16px; display:flex; flex-direction:column; gap:2px; position:sticky; top:0; height:100vh; overflow-y:auto; }
+.rail { width:232px; flex:0 0 232px; background:#FFFFFF; border-right:1px solid var(--line); padding:22px 16px 16px; display:flex; flex-direction:column; gap:2px; position:sticky; top:0; height:100vh; overflow-y:auto; }
 .wordmark { display:flex; align-items:center; gap:10px; padding:0 4px 26px; color:var(--ink); }
 .wordmark:hover { text-decoration:none; color:var(--ink); }
 .wordmark svg { width:22px; height:22px; }
