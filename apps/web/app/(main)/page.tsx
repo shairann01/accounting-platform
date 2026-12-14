@@ -43,7 +43,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
         <div className="eyebrow">{m.label.split(" ")[0]} close · {dayLine}</div>
         <h1>{headline}</h1>
         <p>{d.clean} of {d.stays} stays that check out in {m.label.split(" ")[0]} were split between owners and Lumina on their own.
-          {live ? " Owners can be paid once the run is approved." : ` Books go live ${k.books_start ? shortDay(k.books_start) : "January 1"}, so these are previews and no money moves.`}</p>
+          {live ? ` The trust books are live since ${shortDay(k.books_start)}: each bank line is posted as it comes in. Payouts are approved here and sent from Relay; Ledger never moves money.` : ` Books go live ${k.books_start ? shortDay(k.books_start) : "soon"}, so these are previews and no money moves.`}</p>
       </div>
       <div className="hero-row">
         <div className="glass"><div className="l">Trust account</div><div className="v">{bank ? usd(bank.balance) : "Not linked yet"}</div>
@@ -90,11 +90,12 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
       <Panel title="Trust check">
         <div className="tc">
           <div><div className="l">Bank says</div><div className={`v${bank ? "" : " wait"}`}>{bank ? usd(bank.balance) : "Waiting for the bank link"}</div></div>
-          <div><div className="l">Books say</div><div className={`v${live ? "" : " wait"}`}>{live && opening ? usd(opening.trustBankMinor) : `Start ${k.books_start ? shortDay(k.books_start) : "Jan 1"}`}</div></div>
-          <div><div className="l">Owners + guests + taxes owed</div><div className={`v${opening?.entered ? "" : " wait"}`}>{opening?.entered ? usd(opening.owedTotalMinor) : "Enter Dec 31 balances"}</div></div>
-          <div>{live && opening?.entered && bank && bank.balance === opening.trustBankMinor
-            ? <span className="chip">All three agree · checked {ago(k.last_sync)}</span>
-            : <span className="chip wait">{opening?.entered ? "Checks daily from January 1" : <Link href="/opening">Add starting balances</Link>}</span>}</div>
+          <div><div className="l">Books say</div><div className={`v${live && opening?.entered ? "" : " wait"}`}>{live && opening?.entered ? usd(d.books.cash) : `Start ${k.books_start ? shortDay(k.books_start) : "soon"}`}</div></div>
+          <div><div className="l">Owners + guests + taxes owed</div><div className={`v${opening?.entered ? "" : " wait"}`}>{opening?.entered ? usd(d.books.owed) : `Enter ${k.books_start ? shortDay(new Date(Date.parse(k.books_start) - 86400000).toISOString()) : "starting"} balances`}</div></div>
+          <div>{!opening?.entered ? <span className="chip wait"><Link href="/opening">Add starting balances</Link></span>
+            : bank && bank.balance === d.books.cash && d.books.cash >= d.books.owed
+            ? <span className="chip">Bank and books agree, owners covered · checked {ago(k.last_sync)}</span>
+            : <span className="chip wait"><Link href="/books">{bank && bank.balance !== d.books.cash ? `Bank and books differ by ${usd(bank.balance - d.books.cash)}` : "Owed is more than the account holds"}</Link></span>}</div>
         </div>
       </Panel>
     </div>

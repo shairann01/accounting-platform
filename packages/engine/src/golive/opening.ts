@@ -25,6 +25,36 @@ export async function setBooksStart(tx: Tx, tenantId: string, legalEntityId: str
   await tx.query("UPDATE legal_entity SET books_start=$3 WHERE tenant_id=$1 AND id=$2", [tenantId, legalEntityId, date]);
 }
 
+/**
+ * Moves the start of the books to another first-of-month (the person changed the go-live month). Starting balances
+ * entered for the old date describe the wrong day, so they are reversed (kept in the audit trail) and a problem asks
+ * for them again. Refuses if anything other than starting balances is already posted.
+ */
+export async function moveBooksStart(tx: Tx, tenantId: string, legalEntityId: string, date: string, by: string) {
+  if (!/^\d{4}-\d{2}-01$/.test(date)) throw new Error("The books must start on the first day of a month");
+  const old = await booksStart(tx, tenantId, legalEntityId);
+  if (old === date) return { moved: false, from: old, to: date, openingReversed: false };
+  const other = (await tx.query(
+    "SELECT count(*)::int AS n FROM journal_entry WHERE tenant_id=$1 AND coalesce(stream_key,'') <> $2", [tenantId, OPENING_STREAM])).rows[0].n;
+  if (other) throw new Error(`${other} entries besides the starting balances are already posted; reverse them before moving the start`);
+  const lines = await postedStreamLines(tx, tenantId, OPENING_STREAM);
+  await tx.query("UPDATE legal_entity SET books_start=$3 WHERE tenant_id=$1 AND id=$2", [tenantId, legalEntityId, date]);
+  if (lines.length) {
+    await postDesiredState(tx, tenantId, {
+      legalEntityId, type: "Z-1 OpeningBalances", naturalDate: date, subjectType: "legal_entity", subjectId: legalEntityId,
+      inputs: { movedFrom: old, movedTo: date, by }, originatingSource: "person", actor: { kind: "USER", id: by }, postingRule: "MANUAL",
+      memo: `Books now start ${date}; starting balances entered for ${old} withdrawn`, streamKey: OPENING_STREAM,
+    }, []);
+    await tx.query(`UPDATE exception SET status='RESOLVED', resolved_at=now(), resolution=$2
+      WHERE tenant_id=$1 AND kind IN ('opening_trust_shortfall','opening_trust_unexplained') AND status='OPEN'`,
+      [tenantId, JSON.stringify({ superseded_by: "books start moved", by })]);
+    await openException(tx, tenantId, { kind: "opening_needs_reentry", severity: "HIGH", subjectType: "legal_entity", subjectId: legalEntityId,
+      dedupeKey: `opening:${legalEntityId}:reenter:${date}`,
+      title: `The books now start ${date}. Enter the starting balances again as of the day before (the ones entered for ${old} were withdrawn).` });
+  }
+  return { moved: true, from: old, to: date, openingReversed: lines.length > 0 };
+}
+
 export async function booksStart(tx: Tx, tenantId: string, legalEntityId: string): Promise<string | null> {
   return (await tx.query("SELECT books_start::text AS d FROM legal_entity WHERE tenant_id=$1 AND id=$2", [tenantId, legalEntityId])).rows[0]?.d ?? null;
 }
@@ -46,6 +76,10 @@ export async function openingOwnerRows(tx: Tx, tenantId: string, asOf: string) {
 
 export interface OpeningInput {
   trustBankMinor: bigint;
+  /** Lumina's earned fees still sitting in trust (not yet moved out). */
+  luminaDueMinor?: bigint;
+  /** Lodging taxes collected from guests and held in trust until filed. */
+  taxesHeldMinor?: bigint;
   owed: { propertyId: string; partyId: string; amountMinor: bigint }[];
 }
 
@@ -53,7 +87,9 @@ export interface OpeningSummary {
   booksStart: string | null;
   trustBankMinor: bigint;
   owedTotalMinor: bigint;
-  differenceMinor: bigint; // bank − owed: positive = unexplained extra, negative = shortfall
+  luminaDueMinor: bigint;
+  taxesHeldMinor: bigint;
+  differenceMinor: bigint; // bank − owed − Lumina's fees − taxes: positive = unexplained extra, negative = shortfall
   owed: Map<string, bigint>; // `${propertyId}|${partyId}` → amount owed
   entered: boolean;
 }
@@ -61,13 +97,15 @@ export interface OpeningSummary {
 export async function openingSummary(tx: Tx, tenantId: string, legalEntityId: string): Promise<OpeningSummary> {
   const lines = await postedStreamLines(tx, tenantId, OPENING_STREAM);
   const owed = new Map<string, bigint>();
-  let bank = 0n, owedTotal = 0n;
+  let bank = 0n, owedTotal = 0n, lumina = 0n, taxes = 0n;
   for (const l of lines) {
     if (l.account === "T1010") bank += l.amountMinor;
+    if (l.account === "T2300") lumina += -l.amountMinor;
+    if (l.account === "T2200") taxes += -l.amountMinor;
     if (l.account === "T2100") { owed.set(`${l.propertyId}|${l.partyId}`, -l.amountMinor); owedTotal += -l.amountMinor; }
   }
   return { booksStart: await booksStart(tx, tenantId, legalEntityId), trustBankMinor: bank, owedTotalMinor: owedTotal,
-    differenceMinor: bank - owedTotal, owed, entered: lines.length > 0 };
+    luminaDueMinor: lumina, taxesHeldMinor: taxes, differenceMinor: bank - owedTotal - lumina - taxes, owed, entered: lines.length > 0 };
 }
 
 export async function saveOpeningBalances(
@@ -85,12 +123,17 @@ export async function saveOpeningBalances(
     owedTotal += o.amountMinor;
     lines.push({ book: "TRUST", account: "T2100", amountMinor: -o.amountMinor, partyId: o.partyId, propertyId: o.propertyId });
   }
-  const diff = input.trustBankMinor - owedTotal;
+  const lumina = input.luminaDueMinor ?? 0n, taxes = input.taxesHeldMinor ?? 0n;
+  if (lumina < 0n || taxes < 0n) throw new Error("Lumina's fees and taxes held can't be negative");
+  if (lumina) lines.push({ book: "TRUST", account: "T2300", amountMinor: -lumina },
+    { book: "OPERATING", account: "O1300", amountMinor: lumina }, { book: "OPERATING", account: "O3000", amountMinor: -lumina });
+  if (taxes) lines.push({ book: "TRUST", account: "T2200", amountMinor: -taxes });
+  const diff = input.trustBankMinor - owedTotal - lumina - taxes;
   if (diff) lines.push({ book: "TRUST", account: "T2900", amountMinor: -diff });
 
   const result = await postDesiredState(tx, tenantId, {
     legalEntityId, type: "Z-1 OpeningBalances", naturalDate: start, subjectType: "legal_entity", subjectId: legalEntityId,
-    inputs: { trustBankMinor: input.trustBankMinor, owed: input.owed, enteredBy: by },
+    inputs: { trustBankMinor: input.trustBankMinor, owed: input.owed, luminaDueMinor: lumina, taxesHeldMinor: taxes, enteredBy: by },
     originatingSource: "person", actor: { kind: "USER", id: by }, postingRule: "MANUAL",
     memo: `Opening trust balances as of the close of the day before ${start}`, streamKey: OPENING_STREAM, firstEntryKind: "OPENING",
   }, lines);
@@ -103,11 +146,11 @@ export async function saveOpeningBalances(
   if (diff < 0n) {
     await openException(tx, tenantId, { kind: "opening_trust_shortfall", severity: "CRITICAL", subjectType: "legal_entity", subjectId: legalEntityId,
       dedupeKey: `opening:${legalEntityId}:shortfall:${diff}`, amountAtRiskMinor: -diff,
-      title: `Owners are owed ${formatMinor(owedTotal)} but the trust account held ${formatMinor(input.trustBankMinor)}: a shortfall of ${formatMinor(-diff)}. Move money into the trust account or correct the amounts.` });
+      title: `Owners${lumina || taxes ? ", Lumina's fees and taxes" : ""} come to ${formatMinor(owedTotal + lumina + taxes)} but the trust account held ${formatMinor(input.trustBankMinor)}: a shortfall of ${formatMinor(-diff)}. Move money into the trust account or correct the amounts.` });
   } else if (diff > 0n) {
     await openException(tx, tenantId, { kind: "opening_trust_unexplained", severity: "MEDIUM", subjectType: "legal_entity", subjectId: legalEntityId,
       dedupeKey: `opening:${legalEntityId}:unexplained:${diff}`, amountAtRiskMinor: diff,
-      title: `The trust account held ${formatMinor(diff)} more than owners are owed. Say whose it is (an owner, upcoming guest stays, taxes, or Lumina's fees not yet moved out).` });
+      title: `The trust account held ${formatMinor(diff)} more than owners, Lumina's fees and taxes add up to. Say whose it is (an owner, upcoming guest stays, taxes, or Lumina's fees not yet moved out).` });
   }
   return { result, owedTotalMinor: owedTotal, differenceMinor: diff };
 }

@@ -1,0 +1,213 @@
+/**
+ * Posts the trust book from the trust bank account, line by line, from the day the books start (cash-backed: an
+ * owner is credited only when money for their stay is in the trust account).
+ *
+ *   Airbnb deposit matched to an Airbnb payout   Dr T1010 cash; per booking line:
+ *        managed home (CUSTODIAL)                  Cr T2100 each owner's share · Cr T2200 taxes in the payout ·
+ *                                                  Cr T2010 guest security deposit · Cr T2300 the rest (Lumina's share)
+ *        Lumina's own lease (ARBITRAGE)            Cr T2300 (Lumina's money sitting in trust)
+ *        anything else / can't split / stay began before the books started (already in the opening balances)
+ *                                                  Cr T2900 suspense
+ *     The fast-pay fee (payout = lines − fee) is Lumina's cost: Dr T2300.
+ *   Other deposits (Stripe, Wander, second Airbnb account, unknown)   Dr T1010 · Cr T2900 suspense
+ *   Non-Airbnb stays at managed homes, on check-in day                Dr T2900 · Cr owners / taxes / deposit / Lumina
+ *        (their money arrives in Stripe batches we can't split yet; the suspense balance shows any gap)
+ *   Owner payment out of trust     Dr T2100 that owner (their homes with the most owed first; any extra to co-owners
+ *                                  of the same home, then left as an overpayment) · Cr T1010
+ *   Transfer to a Lumina/personal account   Dr T2300 · Cr T1010
+ *   Anything else out                       Dr T2900 · Cr T1010 (already raised as "can't tell who")
+ *
+ * Each bank line and each stay is its own desired-state stream, so re-running after new evidence (an Airbnb file
+ * added later, a home set up) posts only the correction. Nothing here moves money.
+ */
+import type { Tx } from "../db/pool.js";
+import { postDesiredState, type LineSpec } from "./posting.js";
+import { stayMoney, type StayMoney } from "../reports/owner-money.js";
+import { openException } from "../identity/registry.js";
+import { formatMinor } from "../money/money.js";
+
+export const TRUST_RULE = "trust-cash@1";
+
+export interface TrustPostStats { bankLines: number; stays: number; posted: number; unchanged: number; suspenseLines: number; problems: number }
+
+const T = (account: string, amountMinor: bigint, dims: Partial<LineSpec> = {}): LineSpec => ({ book: "TRUST", account, amountMinor, ...dims });
+const O = (account: string, amountMinor: bigint, dims: Partial<LineSpec> = {}): LineSpec => ({ book: "OPERATING", account, amountMinor, ...dims });
+
+/**
+ * Money in trust that is Lumina's (amount > 0) or that Lumina took or spent (amount < 0). The trust side is Due to
+ * Operating; the operating book mirrors it with Due from Trust against revenue, a cost, or a draw.
+ *   share   Lumina's share of a managed stay → O4000 commission revenue
+ *   lease   a home Lumina leases → O4100 rental revenue
+ *   fee     Airbnb fast-pay fee → O6010 OTA fees
+ *   taken   moved out of trust to a Lumina or personal account → O3000 owner's draw (working rule)
+ */
+export function luminaLines(kind: "share" | "lease" | "fee" | "taken", amountMinor: bigint, dims: Partial<LineSpec> = {}): LineSpec[] {
+  if (!amountMinor) return [];
+  const other = { share: "O4000", lease: "O4100", fee: "O6010", taken: "O3000" }[kind];
+  const odims = kind === "share" || kind === "lease" ? { propertyId: dims.propertyId ?? null } : {};
+  return [T("T2300", -amountMinor, dims), O("O1300", amountMinor), O(other, -amountMinor, odims)];
+}
+
+/** Lines crediting one stay's money: owners, taxes, deposit, and the rest to Lumina. Null when it can't be split. */
+export function stayCredits(s: StayMoney, cashMinor: bigint): LineSpec[] | null {
+  if (s.model !== "CUSTODIAL" || s.issue || s.owners.length === 0) return null;
+  const lines: LineSpec[] = [];
+  let given = 0n;
+  for (const o of s.owners) if (o.amount) { lines.push(T("T2100", -o.amount, { partyId: o.partyId, propertyId: s.propertyId, reservationId: s.reservationId })); given += o.amount; }
+  if (s.taxes) { lines.push(T("T2200", -s.taxes, { propertyId: s.propertyId, reservationId: s.reservationId })); given += s.taxes; }
+  if (s.deposit) { lines.push(T("T2010", -s.deposit, { reservationId: s.reservationId })); given += s.deposit; }
+  lines.push(...luminaLines("share", cashMinor - given, { propertyId: s.propertyId, reservationId: s.reservationId }));
+  return lines;
+}
+
+export async function postTrustFromBank(tx: Tx, tenantId: string, legalEntityId: string, opts: { today?: string } = {}): Promise<TrustPostStats> {
+  const stats: TrustPostStats = { bankLines: 0, stays: 0, posted: 0, unchanged: 0, suspenseLines: 0, problems: 0 };
+  const start = (await tx.query("SELECT books_start::text AS d FROM legal_entity WHERE tenant_id=$1 AND id=$2", [tenantId, legalEntityId])).rows[0]?.d as string | null;
+  if (!start) return stats;
+  const today = opts.today ?? new Date().toISOString().slice(0, 10);
+  const ex = async (e: Parameters<typeof openException>[2]) => { if (await openException(tx, tenantId, e)) stats.problems++; };
+  const post = async (streamKey: string, naturalDate: string, subjectType: string, subjectId: string, inputs: unknown, memo: string, lines: LineSpec[]) => {
+    const r = await postDesiredState(tx, tenantId, {
+      legalEntityId, type: "T-1 TrustCash", naturalDate, subjectType, subjectId, inputs, originatingSource: "bank",
+      actor: { kind: "RULE", id: TRUST_RULE }, postingRule: TRUST_RULE, memo, streamKey,
+    }, lines);
+    if (r.status === "posted") stats.posted++; else stats.unchanged++;
+  };
+
+  const bank = (await tx.query(
+    `SELECT b.id, b.posted_on::text AS d, b.amount_minor, b.description, b.counterparty_kind, b.counterparty_party_id,
+            m.ota_payout_id
+       FROM bank_transaction b JOIN financial_account fa ON fa.tenant_id=b.tenant_id AND fa.id=b.financial_account_id
+       LEFT JOIN payout_bank_match m ON m.tenant_id=b.tenant_id AND m.bank_transaction_id=b.id
+      WHERE b.tenant_id=$1 AND fa.purpose='TRUST' AND b.posted_on >= $2
+      ORDER BY b.posted_on, b.amount_minor DESC, b.id`, [tenantId, start])).rows;
+
+  // Stays referenced by matched Airbnb payouts, split once.
+  const payoutIds = bank.map((b) => b.ota_payout_id).filter(Boolean);
+  const payLines = payoutIds.length ? (await tx.query(
+    `SELECT l.payout_id, l.line_no, l.amount_minor, l.reservation_id, l.property_id, l.kind, l.confirmation_code, l.operating_model
+       FROM ota_payout_line l WHERE l.tenant_id=$1 AND l.payout_id = ANY($2::uuid[]) ORDER BY l.payout_id, l.line_no`, [tenantId, payoutIds])).rows : [];
+  const resIds = [...new Set(payLines.map((l) => l.reservation_id).filter(Boolean))] as string[];
+  const stays = new Map((resIds.length ? await stayMoney(tx, tenantId, "2000-01-01", "2100-01-01", { reservationIds: resIds }) : []).map((s) => [s.reservationId, s]));
+
+  for (const b of bank) {
+    stats.bankLines++;
+    const amt = BigInt(b.amount_minor);
+    const lines: LineSpec[] = [T("T1010", amt)];
+    let memo = b.description as string;
+    if (amt > 0n && b.ota_payout_id) {
+      let linesTotal = 0n;
+      for (const l of payLines.filter((x) => x.payout_id === b.ota_payout_id)) {
+        const cash = BigInt(l.amount_minor);
+        linesTotal += cash;
+        const s = l.reservation_id ? stays.get(l.reservation_id) : undefined;
+        const model = s?.model ?? l.operating_model;
+        if (s && s.checkIn < start) { lines.push(T("T2900", -cash, { reservationId: s.reservationId })); stats.suspenseLines++;
+          await ex({ kind: "trust_payout_before_books", severity: "LOW", subjectType: "reservation", subjectId: s.reservationId, propertyId: s.propertyId,
+            dedupeKey: `trust:${b.id}:${s.reservationId}:before`, amountAtRiskMinor: cash,
+            title: `$${formatMinor(cash)} for ${s.home} (${s.code}, checked in ${s.checkIn}) arrived on ${b.d}. The stay began before the books started, so its owner share should already be in the starting balances; it's held in suspense until you confirm.` });
+          continue; }
+        const credits = s && cash > 0n ? stayCredits(s, cash) : null;
+        if (credits) { lines.push(...credits); continue; }
+        if (model === "ARBITRAGE") { lines.push(...luminaLines("lease", cash, { propertyId: l.property_id })); continue; }
+        lines.push(T("T2900", -cash, { reservationId: l.reservation_id ?? null })); stats.suspenseLines++;
+        await ex({ kind: "trust_line_unsplit", severity: "MEDIUM", subjectType: "bank_transaction", subjectId: b.id, propertyId: l.property_id,
+          dedupeKey: `trust:${b.id}:${l.line_no}:unsplit`, amountAtRiskMinor: cash < 0n ? -cash : cash,
+          title: `${cash < 0n ? "−" : ""}$${formatMinor(cash < 0n ? -cash : cash)} in the Airbnb payout of ${b.d} (${l.confirmation_code ?? l.kind ?? "adjustment"}) couldn't be given to an owner or Lumina${s?.issue ? `: ${s.issue}` : ""}. It's held in trust suspense until it's sorted.` });
+      }
+      const fee = linesTotal - amt;
+      lines.push(...luminaLines("fee", -fee)); // fast-pay fee: Lumina's cost
+      memo = `Airbnb payout ${b.d}`;
+    } else if (amt > 0n) {
+      lines.push(T("T2900", -amt)); stats.suspenseLines++;
+    } else if (b.counterparty_kind === "OWNER" && b.counterparty_party_id) {
+      lines.push(...(await ownerPaymentLines(tx, tenantId, b.counterparty_party_id, -amt, `trust-bank:${b.id}`)));
+      memo = `Paid to owner: ${b.description}`;
+    } else if (b.counterparty_kind === "OWN_ACCOUNT") {
+      lines.push(...luminaLines("taken", amt));
+      memo = `Moved to Lumina: ${b.description}`;
+    } else {
+      lines.push(T("T2900", -amt)); stats.suspenseLines++;
+    }
+    await post(`trust-bank:${b.id}`, b.d, "bank_transaction", b.id, { bank: b.id, payout: b.ota_payout_id ?? null }, memo, lines);
+  }
+
+  // Non-Airbnb stays at managed homes: credited on check-in against suspense (their cash comes in Stripe batches).
+  const direct = (await stayMoney(tx, tenantId, start, "2100-01-01"))
+    .filter((s) => s.model === "CUSTODIAL" && !/^airbnb/i.test(s.channel) && s.checkIn >= start && s.checkIn <= today);
+  for (const s of direct) {
+    stats.stays++;
+    const credits = stayCredits(s, s.payout + s.deposit);
+    if (!credits) {
+      await ex({ kind: "trust_stay_unsplit", severity: "MEDIUM", subjectType: "reservation", subjectId: s.reservationId, propertyId: s.propertyId,
+        dedupeKey: `trust:stay:${s.reservationId}:unsplit`, amountAtRiskMinor: s.payout,
+        title: `${s.home} ${s.code ?? ""} (${s.channel}, checked in ${s.checkIn}) can't be credited to its owner yet: ${s.issue ?? "no owner linked"}.` });
+      continue;
+    }
+    await post(`trust-stay:${s.reservationId}`, s.checkIn, "reservation", s.reservationId, { stay: s.reservationId, payout: s.payout.toString() },
+      `${s.home} ${s.channel} stay checked in ${s.checkIn}`, [T("T2900", s.payout + s.deposit), ...credits]);
+  }
+  return stats;
+}
+
+/** Debits an owner payment against what they're owed: their homes with the most owed first, then co-owners of those homes. */
+async function ownerPaymentLines(tx: Tx, tenantId: string, partyId: string, amountMinor: bigint, ownStream: string): Promise<LineSpec[]> {
+  const bal = (await tx.query(
+    `SELECT l.party_id, l.property_id, -sum(l.amount_minor) AS owed
+       FROM journal_line l JOIN journal_entry e ON e.tenant_id=l.tenant_id AND e.id=l.entry_id
+       JOIN account a ON a.tenant_id=l.tenant_id AND a.id=l.account_id
+      WHERE l.tenant_id=$1 AND a.code='T2100' AND coalesce(e.stream_key,'') <> $3
+        AND l.property_id IN (SELECT property_id FROM ownership WHERE tenant_id=$1 AND owner_party_id=$2)
+      GROUP BY 1,2`, [tenantId, partyId, ownStream])).rows.map((r) => ({ party: r.party_id as string, prop: r.property_id as string, owed: BigInt(r.owed) }));
+  const own = bal.filter((r) => r.party === partyId).sort((a, b) => Number(b.owed - a.owed));
+  const props = (await tx.query("SELECT DISTINCT property_id FROM ownership WHERE tenant_id=$1 AND owner_party_id=$2", [tenantId, partyId])).rows.map((r) => r.property_id as string);
+  const coOwners = bal.filter((r) => r.party !== partyId).sort((a, b) => Number(b.owed - a.owed));
+  const out: LineSpec[] = [];
+  let left = amountMinor;
+  for (const r of [...own, ...coOwners]) {
+    if (left <= 0n || r.owed <= 0n) continue;
+    const take = r.owed < left ? r.owed : left;
+    out.push(T("T2100", take, { partyId: r.party, propertyId: r.prop }));
+    left -= take;
+  }
+  if (left > 0n) out.push(T("T2100", left, { partyId, propertyId: own[0]?.prop ?? props[0] ?? null }));
+  return out;
+}
+
+/** Suggested starting balances: each owner's share, Lumina's share and the taxes of managed-home stays that checked
+ *  out from the month before the books start and had begun by then (owners are paid around the 10th for the month
+ *  before, so that money was still in trust). Suggestions only: the person checks them. */
+export async function suggestedOpening(tx: Tx, tenantId: string, start: string) {
+  const [y, m] = start.split("-").map(Number) as [number, number];
+  const prevStart = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
+  const owed = new Map<string, bigint>();
+  let luminaDueMinor = 0n, taxesHeldMinor = 0n, stays = 0;
+  for (const s of await stayMoney(tx, tenantId, prevStart, "2100-01-01")) {
+    if (s.model !== "CUSTODIAL" || s.issue || s.checkIn >= start) continue;
+    stays++;
+    for (const o of s.owners) owed.set(`${s.propertyId}|${o.partyId}`, (owed.get(`${s.propertyId}|${o.partyId}`) ?? 0n) + o.amount);
+    luminaDueMinor += s.luminaNet; taxesHeldMinor += s.taxes;
+  }
+  return { owed, luminaDueMinor, taxesHeldMinor, stays, from: prevStart };
+}
+
+/** The trust account's balance at the close of a day, from the last bank line on or before it. */
+export async function trustBankBalanceAt(tx: Tx, tenantId: string, day: string): Promise<bigint | null> {
+  const st = (await tx.query(
+    `SELECT o.payload->>'closingMinor' AS c FROM raw_object o
+      WHERE o.tenant_id=$1 AND o.provider='relay' AND o.object_type='statement' AND o.payload->>'periodEnd'=$2
+        AND o.payload->>'accountLast4' IN (SELECT last4 FROM financial_account WHERE tenant_id=$1 AND purpose='TRUST')
+      ORDER BY o.version DESC LIMIT 1`, [tenantId, day])).rows[0];
+  if (st?.c) return BigInt(st.c);
+  const lastDay = (await tx.query(
+    `SELECT max(b.posted_on)::text AS d FROM bank_transaction b JOIN financial_account fa ON fa.tenant_id=b.tenant_id AND fa.id=b.financial_account_id
+      WHERE b.tenant_id=$1 AND fa.purpose='TRUST' AND b.posted_on <= $2 AND b.balance_after_minor IS NOT NULL`, [tenantId, day])).rows[0]?.d;
+  if (!lastDay) return null;
+  const rows = (await tx.query(
+    `SELECT b.amount_minor, b.balance_after_minor FROM bank_transaction b JOIN financial_account fa ON fa.tenant_id=b.tenant_id AND fa.id=b.financial_account_id
+      WHERE b.tenant_id=$1 AND fa.purpose='TRUST' AND b.posted_on=$2 AND b.balance_after_minor IS NOT NULL`, [tenantId, lastDay])).rows
+    .map((r) => ({ amt: BigInt(r.amount_minor), after: BigInt(r.balance_after_minor) }));
+  // The day's last line is the one no other line that day continues from.
+  const last = rows.filter((r) => !rows.some((o) => o !== r && o.after - o.amt === r.after));
+  return (last.length === 1 ? last[0]! : rows[rows.length - 1]!).after;
+}

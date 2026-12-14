@@ -13,7 +13,7 @@ export default async function PayoutAccountsPage() {
   const head = <PageHeader title={<><Link href="/payouts" className="muted" style={{ fontWeight: 400 }}>Payouts</Link> · Where Airbnb paid</>} sub="Where Airbnb sent the money, from Airbnb's earnings export. The bank feed confirms each one arrived. Nothing here is posted to the books yet." />;
   if (!(await maybeTenantId())) return (<>{head}<Empty title="No Airbnb payouts yet">Payouts appear after an Airbnb earnings export is loaded.</Empty></>);
   const { accounts, split, homes } = await payoutsOverview();
-  if (accounts.length === 0) return (<>{head}<Empty title="No Airbnb payouts yet">Payouts appear after an Airbnb earnings export is loaded. 2026 exports were used for testing only; real ones start with January 2027.</Empty></>);
+  if (accounts.length === 0) return (<>{head}<Empty title="No Airbnb payouts yet">Payouts appear after an Airbnb earnings export is loaded.</Empty></>);
   return (
     <>
       {head}

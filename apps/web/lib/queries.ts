@@ -144,13 +144,21 @@ export async function payoutsOverview() {
 /** Opening balances form data: the start day, each managed home's owners, and what has been entered so far. */
 export async function openingData() {
   const { openingOwnerRows, openingSummary } = await import("@lumina/engine/golive/opening");
+  const { suggestedOpening, trustBankBalanceAt } = await import("@lumina/engine/ledger/trust-month");
+  const { moveLuminaBooksStartTx } = await import("@lumina/engine/jobs/lumina-setup");
   return inTenant(async (tx, t) => {
+    await moveLuminaBooksStartTx(tx, t);
     const le = (await tx.query("SELECT id FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t])).rows[0].id as string;
     const summary = await openingSummary(tx, t, le);
-    const start = summary.booksStart ?? "2027-01-01";
+    const start = summary.booksStart ?? "2026-12-01";
     const asOf = new Date(Date.parse(start) - 86400000).toISOString().slice(0, 10);
     const rows = await openingOwnerRows(tx, t, asOf);
-    return { summary, rows, asOf, start };
+    const suggested = await suggestedOpening(tx, t, start);
+    const bankAtStart = await trustBankBalanceAt(tx, t, asOf);
+    const bankLineOnDay = (await tx.query(
+      `SELECT 1 FROM bank_transaction b JOIN financial_account fa ON fa.tenant_id=b.tenant_id AND fa.id=b.financial_account_id
+        WHERE b.tenant_id=$1 AND fa.purpose='TRUST' AND b.posted_on <= $2 AND b.posted_on > ($2::date - 40) LIMIT 1`, [t, asOf])).rows.length > 0;
+    return { summary, rows, asOf, start, suggested, bankAtStart: bankLineOnDay ? bankAtStart : null };
   });
 }
 

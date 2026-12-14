@@ -1,9 +1,10 @@
 import { bankOverview } from "@/lib/queries";
 import { usd } from "@/lib/format";
 import { maybeTenantId } from "@/lib/db";
-import { Empty, PageHeader } from "@/components/ui";
+import { Empty } from "@/components/ui";
+import { ActionNote, LedgerHeader, Panel } from "@/components/ledger-ui";
 import { ConnectBank } from "./connect";
-import { syncAllAction } from "./actions";
+import { syncAllAction, uploadRelayCsvAction } from "./actions";
 
 function whatItIs(l: any): { text: string; cls: string } {
   if (l.reference_code || l.payout_date) return { text: `Airbnb payout of ${l.payout_date}${l.reference_code ? ` (${l.reference_code})` : ""}`, cls: "ok" };
@@ -17,13 +18,19 @@ function whatItIs(l: any): { text: string; cls: string } {
   }
 }
 
-export default async function BankPage() {
-  const head = <PageHeader title="Bank" sub="Bank activity from statements and from Plaid. Plaid is read-only: it sees transactions and balances and can't move money. Each line shows what it was matched to." />;
+export default async function BankPage({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
+  const sp = await searchParams;
+  const head = <LedgerHeader eyebrow="Bank & cards" title="Every line in the trust account, explained." sub="Bank activity from Relay files and, once it's switched on, Plaid. Both are read-only: nothing here can move money. Each line shows what it was matched to." />;
   if (!(await maybeTenantId())) return (<>{head}<Empty title="No bank activity yet">Bank lines appear once the trust account is linked.</Empty></>);
   const { connections, lines, plaidReady, plaidEnv } = await bankOverview();
   return (
     <>
       {head}
+      <ActionNote msg={sp.msg} />
+      <div id="upload" style={{ marginBottom: 18 }}><Panel title="Add trust account activity">
+        <p style={{ margin: "0 0 10px" }}>In Relay on a computer: <b>Settings</b>, then <b>Account Statements</b>, then <b>Generate a Custom Report</b>. Pick the dates, choose <b>Accounts</b>, tick <b>Lumina Holdings checking</b>, set Format to <b>CSV</b> and click <b>Export</b>. Upload that file here. Uploading the same days again is safe.</p>
+        <form action={uploadRelayCsvAction} className="upload-row"><input type="file" name="file" accept=".csv,text/csv" required /><button className="btn-dark" type="submit">Upload and post</button></form>
+      </Panel></div>
       <div className="card">
         {plaidReady
           ? <><ConnectBank disabled={false} /> <form action={syncAllAction} style={{ display: "inline" }}><button className="btn secondary">Pull new transactions</button></form>

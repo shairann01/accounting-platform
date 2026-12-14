@@ -11,7 +11,8 @@ import { dbTokenStore } from "../guesty/token-store-db.js";
 import { PlaidClient, plaidConfigFromEnv } from "../plaid/client.js";
 import { syncPlaidItem } from "../plaid/sync.js";
 import { withTenant } from "../db/pool.js";
-import { applyLuminaSetupOnce } from "./lumina-setup.js";
+import { applyLuminaSetupOnce, moveLuminaBooksStartOnce } from "./lumina-setup.js";
+import { postTrustFromBank } from "../ledger/trust-month.js";
 
 export interface StepResult { step: string; ok: boolean; detail: unknown }
 
@@ -40,6 +41,7 @@ export async function runDailyJob(db: pg.Pool, now = new Date(), opts: { guestyL
   } else results.push({ step: "guesty", ok: false, detail: "Guesty keys are not set" });
 
   await step("setup", () => applyLuminaSetupOnce(db, t.tenantId));
+  await step("books start", () => moveLuminaBooksStartOnce(db, t.tenantId));
 
   if (process.env.PLAID_CLIENT_ID && (process.env.PLAID_SECRET ?? process.env.PLAID_CLIENT_SECRET)) {
     const client = new PlaidClient(plaidConfigFromEnv());
@@ -47,5 +49,9 @@ export async function runDailyJob(db: pg.Pool, now = new Date(), opts: { guestyL
       (await tx.query("SELECT id, institution_name FROM plaid_item WHERE tenant_id=$1 AND environment=$2", [t.tenantId, client.env])).rows);
     for (const it of items) await step(`bank:${it.institution_name ?? it.id}`, () => syncPlaidItem(db, t.tenantId, client, it.id, now));
   }
+  await step("trust books", () => withTenant(db, t.tenantId, async (tx) => {
+    const le = (await tx.query("SELECT id FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t.tenantId])).rows[0].id;
+    return postTrustFromBank(tx, t.tenantId, le, { today: now.toISOString().slice(0, 10) });
+  }));
   return results;
 }

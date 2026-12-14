@@ -2,10 +2,11 @@ import "server-only";
 import { inTenant, maybeTenantId } from "./db";
 import type { Tx } from "@lumina/engine/db/pool";
 import { stayMoney, type StayMoney } from "@lumina/engine/reports/owner-money";
+import { trustBankBalanceAt } from "@lumina/engine/ledger/trust-month";
 import jurisdictionsFile from "../../../config/lumina-tax-jurisdictions.json";
 
 /**
- * Read-only views for the Lumina | Ledger pages. Before the books start (2027-01-01) every owner/Lumina amount here is a
+ * Read-only views for the Lumina | Ledger pages. Before the books start (legal_entity.books_start) every owner/Lumina amount here is a
  * preview worked out from Guesty bookings and the commission terms: nothing is posted and no money moves.
  */
 
@@ -85,9 +86,12 @@ async function trustBank(tx: Tx, t: string) {
       WHERE a.tenant_id=$1 AND i.environment='production' AND fa.purpose='TRUST' ORDER BY a.balance_as_of DESC NULLS LAST LIMIT 1`, [t])).rows[0];
   if (live?.bal != null) return { balance: BigInt(live.bal), asOf: String(live.asof ?? "").slice(0, 10), source: "Relay, live" };
   const st = (await tx.query(
-    `SELECT b.balance_after_minor AS bal, b.posted_on::text AS d FROM bank_transaction b JOIN financial_account fa ON fa.tenant_id=b.tenant_id AND fa.id=b.financial_account_id
-      WHERE b.tenant_id=$1 AND fa.purpose='TRUST' AND b.balance_after_minor IS NOT NULL ORDER BY b.posted_on DESC, b.created_at DESC LIMIT 1`, [t])).rows[0];
-  if (st) return { balance: BigInt(st.bal), asOf: st.d as string, source: "Relay statement" };
+    `SELECT max(b.posted_on)::text AS d FROM bank_transaction b JOIN financial_account fa ON fa.tenant_id=b.tenant_id AND fa.id=b.financial_account_id
+      WHERE b.tenant_id=$1 AND fa.purpose='TRUST' AND b.balance_after_minor IS NOT NULL`, [t])).rows[0];
+  if (st?.d) {
+    const bal = await trustBankBalanceAt(tx, t, st.d);
+    if (bal != null) return { balance: bal, asOf: st.d as string, source: "Relay" };
+  }
   return null;
 }
 
@@ -135,11 +139,15 @@ export async function ledgerToday(key?: string | null) {
     const { openingSummary } = await import("@lumina/engine/golive/opening");
     const le = (await tx.query("SELECT id FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t])).rows[0]?.id as string | undefined;
     const opening = le ? await openingSummary(tx, t, le) : null;
+    const tb = (await tx.query(
+      `SELECT sum(l.amount_minor) FILTER (WHERE a.code='T1010') AS cash, -sum(l.amount_minor) FILTER (WHERE a.code IN ('T2100','T2200','T2010')) AS owed
+         FROM journal_line l JOIN account a ON a.tenant_id=l.tenant_id AND a.id=l.account_id WHERE l.tenant_id=$1`, [t])).rows[0];
+    const books = { cash: BigInt(tb?.cash ?? 0), owed: BigInt(tb?.owed ?? 0) };
     return {
       m, homes, stays: stays.length, clean, autoPct: stays.length ? Math.round((clean / stays.length) * 100) : 100,
       owed: sum(custodial.map((s) => s.ownerNet)), owners: owners.size,
       lumina: sum(stays.map((s) => s.luminaNet)), commission: sum(stays.map((s) => s.commission)),
-      needs: await needs(tx, t, 4), k, bank, opening, holds: (await bankHolds(tx, t)).size,
+      needs: await needs(tx, t, 4), k, bank, opening, books, holds: (await bankHolds(tx, t)).size,
     };
   });
 }
@@ -493,5 +501,53 @@ export async function taxCalendar() {
     });
     const rank = (r: TaxCalendarRow) => (r.j?.files === "Owner" ? 2 : r.daysLeft == null ? 1 : 0);
     return out.sort((a, b) => rank(a) - rank(b) || (a.daysLeft ?? 0) - (b.daysLeft ?? 0));
+  });
+}
+
+/* ---------------- Trust ledger (posted from the trust bank since the books started) ---------------- */
+
+/** Trust account in the books vs the bank, what's owed to whom, and the entries posted since the books started. */
+export async function trustLedger() {
+  if (!(await maybeTenantId())) return null;
+  return inTenant(async (tx, t) => {
+    const le = (await tx.query("SELECT id, books_start::text AS d FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t])).rows[0];
+    const bal = (await tx.query(
+      `SELECT a.code, sum(l.amount_minor) AS amt FROM journal_line l JOIN account a ON a.tenant_id=l.tenant_id AND a.id=l.account_id
+        JOIN book b ON b.tenant_id=l.tenant_id AND b.id=l.book_id WHERE l.tenant_id=$1 AND b.kind='TRUST' GROUP BY 1`, [t])).rows;
+    const by = (c: string) => BigInt(bal.find((r: any) => r.code === c)?.amt ?? 0);
+    const owners = (await tx.query(
+      `SELECT pa.id, pa.display_name AS name, p.display_name AS home, p.photo_url, -sum(l.amount_minor) AS owed,
+              -sum(l.amount_minor) FILTER (WHERE e.stream_key = 'opening-balances:trust') AS opening,
+              -sum(l.amount_minor) FILTER (WHERE l.amount_minor < 0 AND coalesce(e.stream_key,'') <> 'opening-balances:trust') AS credited,
+              sum(l.amount_minor) FILTER (WHERE l.amount_minor > 0 AND coalesce(e.stream_key,'') <> 'opening-balances:trust') AS paid
+         FROM journal_line l JOIN account a ON a.tenant_id=l.tenant_id AND a.id=l.account_id
+         JOIN journal_entry e ON e.tenant_id=l.tenant_id AND e.id=l.entry_id
+         JOIN party pa ON pa.tenant_id=l.tenant_id AND pa.id=l.party_id LEFT JOIN property p ON p.tenant_id=l.tenant_id AND p.id=l.property_id
+        WHERE l.tenant_id=$1 AND a.code='T2100' GROUP BY 1,2,3,4 ORDER BY 5 DESC`, [t])).rows.map((r: any) => ({
+          id: r.id as string, name: r.name as string, home: r.home as string | null, photoUrl: r.photo_url as string | null,
+          owed: BigInt(r.owed ?? 0), opening: BigInt(r.opening ?? 0), credited: BigInt(r.credited ?? 0), paid: BigInt(r.paid ?? 0) }));
+    const entries = (await tx.query(
+      `SELECT e.id, e.natural_date::text AS d, e.memo, e.kind, e.stream_key,
+              sum(l.amount_minor) FILTER (WHERE a.code='T1010') AS cash,
+              -sum(l.amount_minor) FILTER (WHERE a.code='T2100') AS owners,
+              -sum(l.amount_minor) FILTER (WHERE a.code='T2300') AS lumina,
+              -sum(l.amount_minor) FILTER (WHERE a.code IN ('T2200','T2010')) AS held,
+              -sum(l.amount_minor) FILTER (WHERE a.code='T2900') AS suspense
+         FROM journal_entry e JOIN journal_line l ON l.tenant_id=e.tenant_id AND l.entry_id=e.id
+         JOIN account a ON a.tenant_id=l.tenant_id AND a.id=l.account_id JOIN book b ON b.tenant_id=l.tenant_id AND b.id=l.book_id
+        WHERE e.tenant_id=$1 AND b.kind='TRUST' GROUP BY 1,2,3,4,5, e.posted_at ORDER BY 2 DESC, e.posted_at DESC LIMIT 60`, [t])).rows.map((r: any) => ({
+          id: r.id as string, d: r.d as string, memo: r.memo as string | null, kind: r.kind as string,
+          cash: BigInt(r.cash ?? 0), owners: BigInt(r.owners ?? 0), lumina: BigInt(r.lumina ?? 0), held: BigInt(r.held ?? 0), suspense: BigInt(r.suspense ?? 0) }));
+    const bank = await trustBank(tx, t);
+    const lastBank = (await tx.query(
+      `SELECT max(b.posted_on)::text AS d FROM bank_transaction b JOIN financial_account fa ON fa.tenant_id=b.tenant_id AND fa.id=b.financial_account_id
+        WHERE b.tenant_id=$1 AND fa.purpose='TRUST'`, [t])).rows[0]?.d ?? null;
+    const { checkInvariants } = await import("@lumina/engine/ledger/invariants");
+    const checks = await checkInvariants(tx, t);
+    return {
+      booksStart: le?.d as string | null, cash: by("T1010"), owed: -by("T2100"), lumina: -by("T2300"), taxes: -by("T2200"), deposits: -by("T2010"),
+      suspense: -by("T2900"), owners, entries, bank, lastBank, checks,
+      posted: entries.some((e) => e.kind !== "OPENING"),
+    };
   });
 }
