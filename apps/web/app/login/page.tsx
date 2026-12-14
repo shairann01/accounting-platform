@@ -2,7 +2,7 @@ import { safeNextPath } from "../../lib/session";
 
 export const metadata = { title: "Sign in · Lumina Books" };
 
-type Search = Promise<{ error?: string; next?: string; signedout?: string }>;
+type Search = Promise<{ error?: string; next?: string; signedout?: string; expired?: string }>;
 
 export default async function LoginPage({ searchParams }: { searchParams: Search }) {
   const sp = await searchParams;
@@ -20,6 +20,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Search
         <h1 className="login-h1">Sign in</h1>
         {sp.error ? <div className="login-alert" role="alert">That username or password didn&apos;t match. Check for caps lock and try again.</div> : null}
         {sp.signedout ? <div className="login-note">You&apos;re signed out.</div> : null}
+        {sp.expired ? <div className="login-note">Please sign in again.</div> : null}
         <form action="/api/login" method="post" className="login-form">
           <input type="hidden" name="next" value={next} />
           <label>
@@ -32,7 +33,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Search
           </label>
           <button type="submit" className="login-btn">Sign in</button>
         </form>
-        <p className="login-foot">For the Lumina team only. You&apos;ll stay signed in on this device for 14 days.</p>
+        <p className="login-foot">For the Lumina team only. Use your own username (like ramya) and the password you chose from your setup link. You&apos;ll stay signed in on this device for 14 days.</p>
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { WhoField } from "@/components/who-field";
 import { booksOverview } from "@/lib/queries";
 import { trustLedger, sortingData } from "@/lib/ledger";
 import { sortLineAction } from "@/lib/actions";
@@ -52,7 +53,7 @@ export default async function BooksPage({ searchParams }: { searchParams: Promis
                   {dir === "OUT" ? <select name="party" defaultValue="" aria-label="Owner (for a payment to an owner)"><option value="">Owner, if paid to one…</option>{so.owners.map((o: any) => <option key={o.id} value={o.id}>{o.name}</option>)}</select> : null}
                   <select name="property" defaultValue="" aria-label="Home (for a bill or owner money)"><option value="">Home, if for one…</option>{so.homes.map((h: any) => <option key={h.id} value={h.id}>{h.name}</option>)}</select>
                   <label className="soft" style={{ fontSize: 12, display: "inline-flex", gap: 4, alignItems: "center" }}><input type="checkbox" name="remember" defaultChecked /> Remember for lines like this</label>
-                  <input name="by" placeholder="Your name" style={{ width: 100 }} aria-label="Your name" />
+                  <WhoField style={{ width: 100 }} />
                   <button className="btn-line" type="submit">Save</button>
                 </form></td></tr>);
           })}</tbody>

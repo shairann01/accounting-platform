@@ -1,5 +1,5 @@
 "use server";
-import { headers } from "next/headers";
+import { signedInName } from "@/lib/me";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { inTenant } from "@/lib/db";
@@ -7,11 +7,7 @@ import { postTrustFromBank } from "@lumina/engine/ledger/trust-month";
 import { saveOpeningBalances } from "@lumina/engine/golive/opening";
 import { parseDecimalToMinor } from "@lumina/engine/money/money";
 
-async function signedInUser(): Promise<string> {
-  const h = (await headers()).get("authorization") ?? "";
-  const encoded = h.split(" ")[1];
-  return encoded ? atob(encoded).split(":")[0] || "unknown" : "unknown";
-}
+const signedInUser = signedInName;
 
 /** "$12,345.67" → cents. Blank means zero. */
 function dollars(v: FormDataEntryValue | null): bigint {

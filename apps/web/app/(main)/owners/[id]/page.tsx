@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { WhoField } from "@/components/who-field";
 import { notFound } from "next/navigation";
 import { getOwner } from "@/lib/queries";
 import { usd } from "@/lib/format";
@@ -59,13 +60,13 @@ export default async function OwnerPage({ params, searchParams }: { params: Prom
           <input type="hidden" name="party" value={id} /><input type="hidden" name="change" value={pending.id} />
           <div><b>{pending.bank_name} …{pending.last4}</b> <span className="muted">recorded by {pending.recorded_by} on {fmt(new Date(pending.created_at).toISOString().slice(0, 10))}</span></div>
           <label style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" name="called" value="yes" /> I called {name.split(" ")[0]} on the number we already had and they confirmed this bank.</label>
-          <div className="sel-row"><input name="by" placeholder="Your name (not the person who recorded it)" style={{ minWidth: 280 }} required aria-label="Your name" /><button className="btn-dark" type="submit">Confirm and lift the hold</button></div>
+          <div className="sel-row"><WhoField placeholder="Your name (not the person who recorded it)" style={{ minWidth: 280 }} required /><button className="btn-dark" type="submit">Confirm and lift the hold</button></div>
         </form>) : null}
       <form action={recordBankChangeAction} className="sel-row">
         <input type="hidden" name="party" value={id} />
         <input name="bank" placeholder="New bank's name" required aria-label="Bank name" />
         <input name="last4" placeholder="Last 4 digits" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} style={{ width: 120 }} required aria-label="Last 4 digits" />
-        <input name="by" placeholder="Your name" required aria-label="Your name" />
+        <WhoField required />
         <button className="btn-light" type="submit">Record a bank change</button>
       </form>
       {changes.length ? (<table className="lt" style={{ marginTop: 12 }}><tbody>{changes.map((c: any) => (

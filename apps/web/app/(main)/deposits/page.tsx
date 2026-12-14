@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { WhoField } from "@/components/who-field";
 import { deposits, DEPOSIT_DECIDE_DAYS } from "@/lib/controls";
 import { decideDepositAction } from "@/lib/actions";
 import { usd, range, shortDay } from "@/lib/format";
@@ -43,7 +44,7 @@ export default async function DepositsPage({ searchParams }: { searchParams: Pro
                   <input type="hidden" name="reservation" value={x.id} />
                   <select name="outcome" defaultValue="REFUNDED" aria-label="Outcome"><option value="REFUNDED">Refunded</option><option value="PARTLY_KEPT">Partly kept</option><option value="KEPT">Kept in full</option></select>
                   <input name="kept" placeholder="Kept $" style={{ width: 90 }} aria-label="Amount kept" />
-                  <input name="by" placeholder="Your name" style={{ width: 110 }} aria-label="Your name" required />
+                  <WhoField style={{ width: 110 }} required />
                   <button className="btn-line" type="submit">Save</button>
                 </form>)}</td>
             </tr>))}</tbody>

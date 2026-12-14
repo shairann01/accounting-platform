@@ -1,15 +1,11 @@
 "use server";
-import { headers } from "next/headers";
+import { signedInName } from "@/lib/me";
 import { revalidatePath } from "next/cache";
 import { inTenant } from "@/lib/db";
 import { recordOperatingModel } from "@lumina/engine/identity/operating-model";
 import type { OperatingModel } from "@lumina/engine/identity/registry";
 
-async function signedInUser(): Promise<string> {
-  const h = (await headers()).get("authorization") ?? "";
-  const encoded = h.split(" ")[1];
-  return encoded ? atob(encoded).split(":")[0] || "unknown" : "unknown";
-}
+const signedInUser = signedInName;
 
 export async function setModelAction(formData: FormData): Promise<void> {
   const propertyId = String(formData.get("propertyId"));

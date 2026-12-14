@@ -3,9 +3,15 @@ import Link from "next/link";
 import { shellCounts } from "@/lib/queries";
 import { Icon } from "@/components/icons";
 import { NavItem } from "./nav";
+import { redirect } from "next/navigation";
+import { me } from "@/lib/me";
+import { initials } from "@/components/ui";
 
 export default async function MainLayout({ children }: { children: ReactNode }) {
+  const m = await me();
+  if (!m) redirect("/login?expired=1");
   const c = await shellCounts();
+  const shown = m.kind === "user" ? m.name : "Shared sign-in";
   return (
     <div className="shell">
       <nav className="rail" aria-label="Main">
@@ -35,12 +41,13 @@ export default async function MainLayout({ children }: { children: ReactNode }) 
           <NavItem href="/properties" icon={<Icon.homes />} label="All homes" count={c.homes} />
           <NavItem href="/stays" icon={<Icon.clock />} label="Stays" />
           <NavItem href="/opening" icon={<Icon.start />} label="Starting balances" />
+          <NavItem href="/team" icon={<Icon.owner />} label="Team" />
         </div>
 
         <div className="rail-foot">
           <div className="rail-user">
-            <span className="avatar" aria-hidden="true">SC</span>
-            <div><b>Shariann Carlo</b><span>Lumina Holdings</span></div>
+            <span className="avatar" aria-hidden="true">{m.kind === "user" ? initials(m.name) : "L"}</span>
+            <div><b>{shown}</b><span>{m.kind === "user" ? (m.role === "ADMIN" ? "Admin · Lumina Holdings" : "Lumina Holdings") : <a href="/team">Get your own sign-in</a>}</span></div>
           </div>
           <form action="/api/logout" method="post"><button className="linkish" type="submit">Sign out</button></form>
         </div>

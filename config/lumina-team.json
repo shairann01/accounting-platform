@@ -1,0 +1,7 @@
+{
+  "note": "People who get their own sign-in. Added once; after that, manage people on the Team page. Each person sets their own password from a setup link.",
+  "people": [
+    { "username": "shariann", "name": "Shariann Carlo", "role": "ADMIN" },
+    { "username": "ramya", "name": "Ramya", "role": "MEMBER" }
+  ]
+}
