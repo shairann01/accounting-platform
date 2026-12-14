@@ -1,5 +1,5 @@
 "use server";
-import { headers } from "next/headers";
+import { signedInName } from "@/lib/me";
 import { redirect } from "next/navigation";
 import { uploadTrustCsv } from "@lumina/engine/bank/trust-upload";
 import { revalidatePath } from "next/cache";
@@ -7,11 +7,7 @@ import { inTenant, tenantPool } from "@/lib/db";
 import { PlaidClient, plaidConfigFromEnv } from "@lumina/engine/plaid/client";
 import { connectPlaidItem, syncPlaidItem } from "@lumina/engine/plaid/sync";
 
-async function signedInUser(): Promise<string> {
-  const h = (await headers()).get("authorization") ?? "";
-  const encoded = h.split(" ")[1];
-  return encoded ? atob(encoded).split(":")[0] || "unknown" : "unknown";
-}
+const signedInUser = signedInName;
 
 /** Starts Plaid Link (read-only Transactions access). */
 export async function createLinkTokenAction(): Promise<string> {

@@ -5,7 +5,7 @@ import { SESSION_COOKIE, appCredentials, verifySessionValue } from "./lib/sessio
  * Sign-in gate until real user accounts exist (SECURITY.md). Unsigned visitors are sent to /login.
  * If APP_USER / APP_PASSWORD are not set, the app refuses every request rather than run open.
  */
-const PUBLIC_PATHS = new Set(["/login", "/api/login", "/api/logout"]);
+const PUBLIC_PATHS = new Set(["/login", "/api/login", "/api/logout", "/welcome", "/api/welcome"]);
 
 export async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;

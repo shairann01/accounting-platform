@@ -43,19 +43,43 @@ export function checkCredentials(user: string, pass: string): boolean {
   return userOk && passOk;
 }
 
-export async function createSessionValue(now = Date.now()): Promise<string> {
+/** Who a valid session cookie belongs to: the shared team sign-in, or one person (with when they signed in). */
+export type SessionWho = { kind: "shared" } | { kind: "user"; username: string; issuedAtMs: number };
+
+const DAY_MS = 24 * 3600 * 1000;
+
+/** Shared sign-in: "<expires>.<hmac>". Personal sign-in: "u.<username>.<expires>.<hmac>" (usernames have no dots). */
+export async function createSessionValue(now = Date.now(), username?: string): Promise<string> {
   const creds = appCredentials()!;
-  const expires = now + SESSION_DAYS * 24 * 3600 * 1000;
+  const expires = now + SESSION_DAYS * DAY_MS;
+  if (username) return `u.${username}.${expires}.${await hmacHex(`user:${username}|${expires}`)}`;
   return `${expires}.${await hmacHex(`${creds.user.toLowerCase()}|${expires}`)}`;
 }
 
-export async function verifySessionValue(value: string | undefined, now = Date.now()): Promise<boolean> {
+export async function readSessionValue(value: string | undefined, now = Date.now()): Promise<SessionWho | null> {
   const creds = appCredentials();
-  if (!value || !creds) return false;
-  const [expStr, sig] = value.split(".");
+  if (!value || !creds) return null;
+  const parts = value.split(".");
+  if (parts.length === 4 && parts[0] === "u") {
+    const [, username, expStr, sig] = parts;
+    const expires = Number(expStr);
+    if (!/^[a-z0-9_-]{2,30}$/.test(username) || !Number.isFinite(expires) || expires < now || !sig) return null;
+    if (!safeEqual(sig, await hmacHex(`user:${username}|${expires}`))) return null;
+    return { kind: "user", username, issuedAtMs: expires - SESSION_DAYS * DAY_MS };
+  }
+  const [expStr, sig] = parts;
   const expires = Number(expStr);
-  if (!Number.isFinite(expires) || expires < now || !sig) return false;
-  return safeEqual(sig, await hmacHex(`${creds.user.toLowerCase()}|${expires}`));
+  if (parts.length !== 2 || !Number.isFinite(expires) || expires < now || !sig) return null;
+  return safeEqual(sig, await hmacHex(`${creds.user.toLowerCase()}|${expires}`)) ? { kind: "shared" } : null;
+}
+
+export async function verifySessionValue(value: string | undefined, now = Date.now()): Promise<boolean> {
+  return (await readSessionValue(value, now)) !== null;
+}
+
+export function isSharedUsername(user: string): boolean {
+  const creds = appCredentials();
+  return !!creds && user.trim().toLowerCase() === creds.user.toLowerCase();
 }
 
 /** Only allow redirects back into this app (a path like "/bank"), never to another site. */

@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { inTenant } from "./db";
+import { whoDid } from "./me";
 import { payoutRun, month } from "./ledger";
 import { parseDecimalToMinor } from "@lumina/engine/money/money";
 
@@ -18,7 +19,7 @@ const back = (path: string, msg: string): never => redirect(`${path}${path.inclu
 export async function decideDepositAction(fd: FormData) {
   const rid = uuid(fd.get("reservation"));
   const outcome = String(fd.get("outcome"));
-  const who = name(fd.get("by"));
+  const who = await whoDid(fd);
   if (!who) back("/deposits", "err:Add your name so we know who decided.");
   if (!["REFUNDED", "KEPT", "PARTLY_KEPT"].includes(outcome)) back("/deposits", "err:Pick refunded, kept or partly kept.");
   let kept = 0n;
@@ -42,7 +43,7 @@ export async function decideDepositAction(fd: FormData) {
 
 export async function setReserveAction(fd: FormData) {
   const pid = uuid(fd.get("property"));
-  const who = name(fd.get("by")) || "Lumina";
+  const who = (await whoDid(fd)) || "Lumina";
   let target: bigint;
   try { target = dollars(fd.get("target")); } catch { back("/payouts#reserves", "err:Enter the reserve in dollars, like 500."); }
   if (target! < 0n || target! > 5_000_000n) back("/payouts#reserves", "err:Reserves are between $0 and $50,000.");
@@ -58,7 +59,7 @@ export async function recordBankChangeAction(fd: FormData) {
   const path = `/owners/${pid}`;
   const bank = String(fd.get("bank") ?? "").trim().slice(0, 60);
   const last4 = String(fd.get("last4") ?? "").trim();
-  const who = name(fd.get("by"));
+  const who = await whoDid(fd);
   if (!bank || !/^[0-9]{4}$/.test(last4) || !who) back(path, "err:Add the bank's name, the last 4 digits and your name.");
   await inTenant(async (tx, t) => {
     await tx.query("INSERT INTO owner_bank_change (tenant_id, party_id, bank_name, last4, recorded_by) VALUES ($1,$2,$3,$4,$5)", [t, pid, bank, last4, who]);
@@ -71,7 +72,7 @@ export async function verifyBankChangeAction(fd: FormData) {
   const pid = uuid(fd.get("party"));
   const id = uuid(fd.get("change"));
   const path = `/owners/${pid}`;
-  const who = name(fd.get("by"));
+  const who = await whoDid(fd);
   if (!who) back(path, "err:Add your name.");
   if (fd.get("called") !== "yes") back(path, "err:Tick the box to confirm you called the owner on the number you already had.");
   await inTenant(async (tx, t) => {
@@ -87,7 +88,7 @@ export async function verifyBankChangeAction(fd: FormData) {
 export async function approveRunAction(fd: FormData) {
   const m = month(String(fd.get("month") ?? ""));
   const path = `/payouts?m=${m.key}`;
-  const who = name(fd.get("by"));
+  const who = await whoDid(fd);
   if (!who) back(path, "err:Add your name to approve.");
   const run = await payoutRun(m.key);
   if (!run) back(path, "err:Nothing to approve yet.");
@@ -106,7 +107,7 @@ export async function sortLineAction(fd: FormData) {
   const { postTrustFromBank } = await import("@lumina/engine/ledger/trust-month");
   const bank = uuid(fd.get("bank"));
   const treatment = String(fd.get("treatment") ?? "");
-  const who = name(fd.get("by")) || "Lumina";
+  const who = (await whoDid(fd)) || "Lumina";
   const party = String(fd.get("party") ?? "") || null;
   const property = String(fd.get("property") ?? "") || null;
   const remember = fd.get("remember") === "on";
@@ -131,8 +132,9 @@ export async function retireRuleAction(fd: FormData) {
   const { retireRule } = await import("@lumina/engine/bank/rules");
   const { postTrustFromBank } = await import("@lumina/engine/ledger/trust-month");
   const id = uuid(fd.get("rule"));
+  const who = (await whoDid(fd)) || "Lumina";
   await inTenant(async (tx, t) => {
-    await retireRule(tx, t, id, name(fd.get("by")) || "Lumina");
+    await retireRule(tx, t, id, who);
     const le = (await tx.query("SELECT id FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t])).rows[0].id;
     await postTrustFromBank(tx, t, le);
   });

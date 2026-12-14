@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { WhoField } from "@/components/who-field";
 import { payoutRun, month, shiftMonth, todayKey } from "@/lib/ledger";
 import { usd, shortDay } from "@/lib/format";
 import { ActionNote, Hero, MonthPicker, Panel, Ring, Thumb } from "@/components/ledger-ui";
@@ -71,7 +72,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
           {!approved && runs.length ? (
             <form action={approveRunAction} className="ask-box" style={{ marginTop: 8 }}>
               <input type="hidden" name="month" value={m.key} /><input type="hidden" name="total" value={total.toString()} />
-              <input name="by" placeholder="Your name" aria-label="Your name" required /><button className="btn-dark" type="submit">Approve {usd(total)}</button>
+              <WhoField required /><button className="btn-dark" type="submit">Approve {usd(total)}</button>
             </form>) : null}
           {approved ? <p className="ghost-note" style={{ margin: "8px 0 0" }}>Fully approved. If any amount changes, the approvals reset.</p> : null}
         </Panel>
@@ -95,7 +96,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
         <tbody>{reserves.map((h: any) => (
           <tr key={h.id}><td>{h.display_name}</td><td className="num">{h.target != null ? usd(h.target) : <span className="muted">None</span>}</td>
             <td><form action={setReserveAction} className="sel-row" style={{ gap: 6 }}><input type="hidden" name="property" value={h.id} />
-              <input name="target" placeholder="$ amount" style={{ width: 110 }} aria-label="Reserve amount" required /><input name="by" placeholder="Your name" style={{ width: 120 }} aria-label="Your name" />
+              <input name="target" placeholder="$ amount" style={{ width: 110 }} aria-label="Reserve amount" required /><WhoField style={{ width: 120 }} />
               <button className="btn-line" type="submit">Save</button></form></td></tr>))}</tbody></table>
     </Panel>
   </>);
