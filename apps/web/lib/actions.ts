@@ -99,3 +99,43 @@ export async function approveRunAction(fd: FormData) {
   revalidatePath("/payouts");
   back(path, "ok:Approval recorded. Nothing is sent until Ramp is connected and the books start.");
 }
+
+/** Says what a trust bank line was; by default also learns a rule for lines like it. Re-posts the trust book. */
+export async function sortLineAction(fd: FormData) {
+  const { sortBankLine } = await import("@lumina/engine/bank/rules");
+  const { postTrustFromBank } = await import("@lumina/engine/ledger/trust-month");
+  const bank = uuid(fd.get("bank"));
+  const treatment = String(fd.get("treatment") ?? "");
+  const who = name(fd.get("by")) || "Lumina";
+  const party = String(fd.get("party") ?? "") || null;
+  const property = String(fd.get("property") ?? "") || null;
+  const remember = fd.get("remember") === "on";
+  if (!treatment) back("/books#sort", "err:Pick what this line was.");
+  let msg = "";
+  try {
+    msg = await inTenant(async (tx, t) => {
+      const r = await sortBankLine(tx, t, { bankTransactionId: bank, treatment: treatment as any, partyId: party && uuid(party), propertyId: property && uuid(property), remember, by: who });
+      const le = (await tx.query("SELECT id FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t])).rows[0].id;
+      await postTrustFromBank(tx, t, le);
+      return r.ruleId
+        ? `ok:Saved, and learned a rule: lines like "${r.matchText}" will be sorted the same way${r.alsoApplies ? ` (${r.alsoApplies} more already match)` : ""}.`
+        : "ok:Saved for this line only.";
+    });
+  } catch (e: any) { msg = `err:${String(e?.message ?? "That couldn't be saved.").slice(0, 120)}`; }
+  revalidatePath("/", "layout");
+  back("/books#sort", msg);
+}
+
+/** Stops a learned rule; lines it sorted go back to "needs sorting", except lines a person sorted themselves. */
+export async function retireRuleAction(fd: FormData) {
+  const { retireRule } = await import("@lumina/engine/bank/rules");
+  const { postTrustFromBank } = await import("@lumina/engine/ledger/trust-month");
+  const id = uuid(fd.get("rule"));
+  await inTenant(async (tx, t) => {
+    await retireRule(tx, t, id, name(fd.get("by")) || "Lumina");
+    const le = (await tx.query("SELECT id FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t])).rows[0].id;
+    await postTrustFromBank(tx, t, le);
+  });
+  revalidatePath("/", "layout");
+  back("/reconcile#rules", "ok:Rule turned off. Lines it sorted (other than ones you sorted yourself) are back on the Ledger page.");
+}

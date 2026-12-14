@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { retireRuleAction } from "@/lib/actions";
 import { reconcileData } from "@/lib/ledger";
 import { usd, range, shortDay } from "@/lib/format";
 import { LedgerHeader, Panel, Thumb } from "@/components/ledger-ui";
@@ -102,7 +103,15 @@ export default async function ReconcilePage({ searchParams }: { searchParams: Pr
           </>) : <p className="muted" style={{ margin: 0 }}>Shows how each deposit splits between owners, Lumina and fees once a payout is loaded.</p>}
         </Panel>
 
-        <Panel title="Learned rules">
+        <div id="rules" />
+        <Panel title="Learned rules" right={d.learned.length ? `${d.learned.length} from your choices` : undefined}>
+          {d.learned.map((r: any) => (
+            <div className="rule" key={r.id} style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+              <div style={{ flex: 1 }}><b>Money {r.direction === "IN" ? "in" : "out"} like "{String(r.example).length > 40 ? String(r.example).slice(0, 38) + "…" : r.example}": {r.label}{r.owner ? `, ${r.owner}` : ""}{r.home ? `, ${r.home}` : ""}</b>
+                <small>Learned from {r.created_by} on {r.created} · sorts {r.uses} line{r.uses === 1 ? "" : "s"}</small></div>
+              <form action={retireRuleAction}><input type="hidden" name="rule" value={r.id} /><button className="btn-line" type="submit" style={{ fontSize: 12, padding: "4px 10px" }}>Turn off</button></form>
+            </div>))}
+          {d.learned.length === 0 ? <div className="rule"><b>No rules learned from your choices yet</b><small>When you sort a bank line on the <Link href="/books#sort">Ledger</Link> page, Ledger remembers it and sorts lines like it automatically.</small></div> : null}
           {d.rules.map((r: any) => (<div className="rule" key={r.alias}><b>"{String(r.alias).length > 44 ? String(r.alias).slice(0, 42) + "…" : r.alias}" goes to {r.home}</b><small>Airbnb title linked once, used on every payout</small></div>))}
           {d.accounts.filter((a: any) => a.purpose === "TRUST").map((a: any) => (<div className="rule" key={a.last4}><b>Deposits to account …{a.last4} are trust money</b><small>{a.label}</small></div>))}
           <div className="rule"><b>Airbnb fast-pay fee comes off the payout, not the owner</b><small>Built in for every Airbnb deposit</small></div>

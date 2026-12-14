@@ -16,6 +16,7 @@
  *                                  of the same home, then left as an overpayment) · Cr T1010
  *   Transfer to a Lumina/personal account   Dr T2300 · Cr T1010
  *   Anything else out                       Dr T2900 · Cr T1010 (already raised as "can't tell who")
+ *   A line a person sorted on the Ledger page (or a rule learned from that) is posted the way they said: see bank/rules.ts.
  *
  * Each bank line and each stay is its own desired-state stream, so re-running after new evidence (an Airbnb file
  * added later, a home set up) posts only the correction. Nothing here moves money.
@@ -24,7 +25,8 @@ import type { Tx } from "../db/pool.js";
 import { postDesiredState, type LineSpec } from "./posting.js";
 import { stayMoney, type StayMoney } from "../reports/owner-money.js";
 import { openException } from "../identity/registry.js";
-import { formatMinor } from "../money/money.js";
+import { formatMinor, allocate } from "../money/money.js";
+import { loadAnswers, type Answer } from "../bank/rules.js";
 
 export const TRUST_RULE = "trust-cash@1";
 
@@ -90,11 +92,13 @@ export async function postTrustFromBank(tx: Tx, tenantId: string, legalEntityId:
   const resIds = [...new Set(payLines.map((l) => l.reservation_id).filter(Boolean))] as string[];
   const stays = new Map((resIds.length ? await stayMoney(tx, tenantId, "2000-01-01", "2100-01-01", { reservationIds: resIds }) : []).map((s) => [s.reservationId, s]));
 
+  const answers = await loadAnswers(tx, tenantId);
   for (const b of bank) {
     stats.bankLines++;
     const amt = BigInt(b.amount_minor);
     const lines: LineSpec[] = [T("T1010", amt)];
     let memo = b.description as string;
+    let answerUsed: Record<string, unknown> | null = null;
     if (amt > 0n && b.ota_payout_id) {
       let linesTotal = 0n;
       for (const l of payLines.filter((x) => x.payout_id === b.ota_payout_id)) {
@@ -118,18 +122,15 @@ export async function postTrustFromBank(tx: Tx, tenantId: string, legalEntityId:
       const fee = linesTotal - amt;
       lines.push(...luminaLines("fee", -fee)); // fast-pay fee: Lumina's cost
       memo = `Airbnb payout ${b.d}`;
-    } else if (amt > 0n) {
-      lines.push(T("T2900", -amt)); stats.suspenseLines++;
-    } else if (b.counterparty_kind === "OWNER" && b.counterparty_party_id) {
-      lines.push(...(await ownerPaymentLines(tx, tenantId, b.counterparty_party_id, -amt, `trust-bank:${b.id}`)));
-      memo = `Paid to owner: ${b.description}`;
-    } else if (b.counterparty_kind === "OWN_ACCOUNT") {
-      lines.push(...luminaLines("taken", amt));
-      memo = `Moved to Lumina: ${b.description}`;
     } else {
-      lines.push(T("T2900", -amt)); stats.suspenseLines++;
+      const a = howToPost(b, answers);
+      if (a) {
+        const got = await answerLines(tx, tenantId, b, a, amt);
+        if (got) { lines.push(...got.lines); memo = got.memo; } else { lines.push(T("T2900", -amt)); stats.suspenseLines++; }
+        answerUsed = a.source === "auto" ? null : { how: a.treatment, by: a.source, rule: a.ruleId ?? null, party: a.partyId, property: a.propertyId };
+      } else { lines.push(T("T2900", -amt)); stats.suspenseLines++; }
     }
-    await post(`trust-bank:${b.id}`, b.d, "bank_transaction", b.id, { bank: b.id, payout: b.ota_payout_id ?? null }, memo, lines);
+    await post(`trust-bank:${b.id}`, b.d, "bank_transaction", b.id, { bank: b.id, payout: b.ota_payout_id ?? null, ...(answerUsed ? { answer: answerUsed } : {}) }, memo, lines);
   }
 
   // Non-Airbnb stays at managed homes: credited on check-in against suspense (their cash comes in Stripe batches).
@@ -148,6 +149,63 @@ export async function postTrustFromBank(tx: Tx, tenantId: string, legalEntityId:
       `${s.home} ${s.channel} stay checked in ${s.checkIn}`, [T("T2900", s.payout + s.deposit), ...credits]);
   }
   return stats;
+}
+
+type BankRow = { id: string; d: string; amount_minor: string; description: string; counterparty_kind: string | null; counterparty_party_id: string | null; ota_payout_id?: string | null };
+type How = (Answer | { treatment: Answer["treatment"]; partyId: string | null; propertyId: string | null; source: "auto"; ruleId?: null });
+
+/** How a trust bank line not explained by an Airbnb payout is posted: a person's decision, then what the bank line
+ *  itself shows (an owner's name, one of our accounts, Stripe/Wander booking money), then a learned rule. Null = needs sorting. */
+export function howToPost(b: BankRow, answers: Awaited<ReturnType<typeof loadAnswers>>): How | null {
+  const amt = BigInt(b.amount_minor);
+  const a = answers.for(b.id, b.description, amt);
+  if (a?.source === "decision") return a;
+  if (amt < 0n && b.counterparty_kind === "OWNER" && b.counterparty_party_id) return { treatment: "OWNER_PAYMENT", partyId: b.counterparty_party_id, propertyId: null, source: "auto" };
+  if (b.counterparty_kind === "OWN_ACCOUNT") return { treatment: amt < 0n ? "LUMINA_TAKEN" : "LUMINA_IN", partyId: null, propertyId: null, source: "auto" };
+  if (amt > 0n && (b.counterparty_kind === "STRIPE" || b.counterparty_kind === "WANDER")) return { treatment: "BOOKING_MONEY", partyId: null, propertyId: null, source: "auto" };
+  return a;
+}
+
+async function homeOwners(tx: Tx, tenantId: string, propertyId: string, day: string) {
+  return (await tx.query(
+    `SELECT owner_party_id, share_bps FROM ownership WHERE tenant_id=$1 AND property_id=$2 AND valid_from <= $3 AND (valid_to IS NULL OR valid_to > $3)
+      ORDER BY owner_party_id`, [tenantId, propertyId, day])).rows as { owner_party_id: string; share_bps: number }[];
+}
+
+/** Lines for an answered bank line (besides the cash line). Null when it can't be done (a home with no owners). */
+async function answerLines(tx: Tx, tenantId: string, b: BankRow, a: How, amt: bigint): Promise<{ lines: LineSpec[]; memo: string } | null> {
+  switch (a.treatment) {
+    case "OWNER_PAYMENT":
+      return a.partyId ? { lines: await ownerPaymentLines(tx, tenantId, a.partyId, -amt, `trust-bank:${b.id}`), memo: `Paid to owner: ${b.description}` } : null;
+    case "HOME_EXPENSE": case "OWNER_FUNDS_IN": {
+      if (!a.propertyId) return null;
+      const owners = await homeOwners(tx, tenantId, a.propertyId, b.d);
+      if (!owners.length) return null;
+      const parts = allocate(-amt, owners.map((o) => ({ key: o.owner_party_id, weight: BigInt(o.share_bps) })));
+      return { lines: owners.map((o, i) => T("T2100", parts[i]!.amountMinor, { partyId: o.owner_party_id, propertyId: a.propertyId })),
+        memo: `${a.treatment === "HOME_EXPENSE" ? "Bill charged to owners" : "Money from owner"}: ${b.description}` };
+    }
+    case "LUMINA_TAKEN": return { lines: luminaLines("taken", amt), memo: `Moved to Lumina: ${b.description}` };
+    case "LUMINA_IN": return { lines: luminaLines("taken", amt), memo: `Lumina money in: ${b.description}` };
+    case "TAX_PAYMENT": return { lines: [T("T2200", -amt)], memo: `Lodging tax paid: ${b.description}` };
+    case "DEPOSIT_REFUND": return { lines: [T("T2010", -amt)], memo: `Deposit refunded: ${b.description}` };
+    case "BOOKING_MONEY": return { lines: [T("T2900", -amt)], memo: `Booking money in: ${b.description}` };
+  }
+  return null;
+}
+
+/** Trust bank lines since the books started that nobody and no rule has explained yet: they sit in suspense. */
+export async function unsortedTrustLines(tx: Tx, tenantId: string) {
+  const start = (await tx.query("SELECT books_start::text AS d FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [tenantId])).rows[0]?.d;
+  if (!start) return [];
+  const rows = (await tx.query(
+    `SELECT b.id, b.posted_on::text AS d, b.amount_minor, b.description, b.counterparty_kind, b.counterparty_party_id, b.source
+       FROM bank_transaction b JOIN financial_account fa ON fa.tenant_id=b.tenant_id AND fa.id=b.financial_account_id
+      WHERE b.tenant_id=$1 AND fa.purpose='TRUST' AND b.posted_on >= $2
+        AND NOT EXISTS (SELECT 1 FROM payout_bank_match m WHERE m.tenant_id=b.tenant_id AND m.bank_transaction_id=b.id)
+      ORDER BY b.posted_on, b.id`, [tenantId, start])).rows;
+  const answers = await loadAnswers(tx, tenantId);
+  return rows.filter((b) => !howToPost(b, answers)).map((b) => ({ ...b, amount: BigInt(b.amount_minor) }));
 }
 
 /** Debits an owner payment against what they're owed: their homes with the most owed first, then co-owners of those homes. */

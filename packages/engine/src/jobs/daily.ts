@@ -13,6 +13,7 @@ import { syncPlaidItem } from "../plaid/sync.js";
 import { withTenant } from "../db/pool.js";
 import { applyLuminaSetupOnce, moveLuminaBooksStartOnce } from "./lumina-setup.js";
 import { postTrustFromBank } from "../ledger/trust-month.js";
+import { applySeedFilesOnce } from "./seed-files.js";
 
 export interface StepResult { step: string; ok: boolean; detail: unknown }
 
@@ -42,6 +43,7 @@ export async function runDailyJob(db: pg.Pool, now = new Date(), opts: { guestyL
 
   await step("setup", () => applyLuminaSetupOnce(db, t.tenantId));
   await step("books start", () => moveLuminaBooksStartOnce(db, t.tenantId));
+  await step("your files", () => applySeedFilesOnce(db, t.tenantId));
 
   if (process.env.PLAID_CLIENT_ID && (process.env.PLAID_SECRET ?? process.env.PLAID_CLIENT_SECRET)) {
     const client = new PlaidClient(plaidConfigFromEnv());
