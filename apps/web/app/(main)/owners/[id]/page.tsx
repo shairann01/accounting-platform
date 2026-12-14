@@ -25,7 +25,7 @@ export default async function OwnerPage({ params, searchParams }: { params: Prom
   return (<>
     <div className="muted" style={{ fontSize: 13 }}><Link href="/owners">Owners</Link> / {name}</div>
     <ActionNote msg={sp.msg} />
-    <PageHeader title={name} sub="Statements and payouts to this owner start once the books begin on January 1, 2027." />
+    <PageHeader title={name} sub="What this owner is owed in trust is on the Ledger page; statements come from the stays below." />
     <div className="stats">
       <Stat label="Homes" value={d.homes.length} />
       <Stat label={`${year} stays`} value={stays} />

@@ -28,7 +28,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
           <div className="eyebrow">Payout run · {m.label}</div>
           <h1>Pay {runs.length} owners {usd(total)}</h1>
           <p>{after != null ? `Trust balance after this run: ${usd(after)} (bank as of ${shortDay(bank!.asOf)}). ` : ""}
-            {live ? "Held funds stay protected and can't be spent." : `Preview only. Nothing is sent until the books start ${booksStart ? shortDay(booksStart) : "January 1"} and Ramp confirms trust payouts.`}</p>
+            {live ? "Approving records the decision. Send the payments from Relay as you do today; Ledger posts them when they show in the bank." : `Preview only. Nothing is sent until the books start ${booksStart ? shortDay(booksStart) : "soon"}.`}</p>
         </div>
         <div className="hero-actions">
           <a className="btn-gold" href="#approve">{approved ? `Approved by ${approvals.map((a: any) => a.approver).join(" and ")}` : `Approve ${ready} ready payouts`}</a>
@@ -79,8 +79,8 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
           <div className="step-list">
             <div className="s"><i className="now" /><div><b>Statements published</b><small>Owners see them in their app on the 5th</small></div></div>
             <div className="s"><i className={approved ? "done" : ""} /><div><b>You approve the run</b><small>{approvalsNeeded === 2 ? "Two different people, because this run is over $25,000" : "One approval"}{approved ? " · done" : ""}</small></div></div>
-            <div className="s"><i /><div><b>ACH sent from the trust account</b><small>Through Ramp, once Ramp confirms trust payouts</small></div></div>
-            <div className="s"><i /><div><b>Owners paid and notified</b><small>Text and email the same day</small></div></div>
+            <div className="s"><i /><div><b>You send the payments from Relay</b><small>As you do today; Ramp later, once it confirms trust payouts</small></div></div>
+            <div className="s"><i /><div><b>Ledger sees them in the bank</b><small>Each payment comes off what that owner is owed</small></div></div>
           </div>
         </Panel>
         <Panel title="Ask Ledger">

@@ -305,3 +305,5 @@ details > summary.linkish::-webkit-details-marker { display:none; }
 .select { border:1px solid #D0D5DD; border-radius:8px; padding:8px 10px; background:#fff; min-height:38px; width:100%; }
 .rail-search { padding:0 4px 6px; }
 .rail-search input { width:100%; background:var(--bg); border-color:var(--line); }
+.field { display:flex; flex-direction:column; gap:6px; font-size:13.5px; font-weight:600; } .field input { font-weight:500; font-variant-numeric:tabular-nums; }
+.upload-row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }

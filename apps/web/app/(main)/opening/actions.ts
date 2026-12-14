@@ -1,7 +1,9 @@
 "use server";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { inTenant } from "@/lib/db";
+import { postTrustFromBank } from "@lumina/engine/ledger/trust-month";
 import { saveOpeningBalances } from "@lumina/engine/golive/opening";
 import { parseDecimalToMinor } from "@lumina/engine/money/money";
 
@@ -24,11 +26,18 @@ export async function saveOpeningAction(formData: FormData): Promise<void> {
     if (m) owed.push({ propertyId: m[1]!, partyId: m[2]!, amountMinor: dollars(v) });
   }
   const user = await signedInUser();
-  await inTenant(async (tx, t) => {
-    const le = (await tx.query("SELECT id FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t])).rows[0].id;
-    await saveOpeningBalances(tx, t, le, { trustBankMinor: dollars(formData.get("trustBank")), owed }, user);
-  });
-  revalidatePath("/opening");
-  revalidatePath("/problems");
-  revalidatePath("/books");
+  let msg: string;
+  try {
+    const r = await inTenant(async (tx, t) => {
+      const le = (await tx.query("SELECT id FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t])).rows[0].id;
+      const saved = await saveOpeningBalances(tx, t, le, {
+        trustBankMinor: dollars(formData.get("trustBank")), luminaDueMinor: dollars(formData.get("luminaDue")), taxesHeldMinor: dollars(formData.get("taxesHeld")), owed }, user);
+      await tx.query("UPDATE exception SET status='RESOLVED', resolved_at=now(), resolution='{\"reason\":\"starting balances entered\"}' WHERE tenant_id=$1 AND kind='opening_needs_reentry' AND status='OPEN'", [t]);
+      await postTrustFromBank(tx, t, le);
+      return saved;
+    });
+    msg = r.result.status === "no_change" ? "ok:Nothing changed." : "ok:Starting balances saved. The trust ledger was updated from them.";
+  } catch (e: any) { msg = `err:${String(e?.message ?? e)}`; }
+  revalidatePath("/", "layout");
+  redirect(`/opening?msg=${encodeURIComponent(msg)}`);
 }
