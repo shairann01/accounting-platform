@@ -2,7 +2,8 @@ import "server-only";
 import { inTenant, maybeTenantId } from "./db";
 import type { Tx } from "@lumina/engine/db/pool";
 import { stayMoney, type StayMoney } from "@lumina/engine/reports/owner-money";
-import { trustBankBalanceAt } from "@lumina/engine/ledger/trust-month";
+import { trustBankBalanceAt, unsortedTrustLines } from "@lumina/engine/ledger/trust-month";
+import { listRules, TREATMENTS } from "@lumina/engine/bank/rules";
 import jurisdictionsFile from "../../../config/lumina-tax-jurisdictions.json";
 
 /**
@@ -204,7 +205,8 @@ export async function reconcileData(payoutId?: string | null) {
     const accounts = (await tx.query("SELECT label, purpose, last4 FROM financial_account WHERE tenant_id=$1 ORDER BY purpose, label", [t])).rows;
     const problems = (await tx.query(
       `SELECT kind, count(*)::int AS n FROM exception WHERE tenant_id=$1 AND status='OPEN' GROUP BY 1 ORDER BY 2 DESC LIMIT 6`, [t])).rows;
-    return { recent, pick, lines, where, k, rules, accounts, problems };
+    const learned = await listRules(tx, t);
+    return { recent, pick, lines, where, k, rules, accounts, problems, learned };
   });
 }
 
@@ -549,5 +551,20 @@ export async function trustLedger() {
       suspense: -by("T2900"), owners, entries, bank, lastBank, checks,
       posted: entries.some((e) => e.kind !== "OPENING"),
     };
+  });
+}
+
+/** Ledger page: trust bank lines waiting for a person to say what they were, with the choices for each. */
+export async function sortingData() {
+  if (!(await maybeTenantId())) return null;
+  return inTenant(async (tx, t) => {
+    const lines = await unsortedTrustLines(tx, t);
+    const owners = (await tx.query("SELECT id, display_name AS name FROM party WHERE tenant_id=$1 AND kind='OWNER' ORDER BY display_name", [t])).rows;
+    const homes = (await tx.query(
+      `SELECT DISTINCT p.id, p.display_name AS name FROM property p JOIN ownership o ON o.tenant_id=p.tenant_id AND o.property_id=p.id
+        WHERE p.tenant_id=$1 ORDER BY p.display_name`, [t])).rows;
+    const choices = Object.entries(TREATMENTS).map(([key, v]) => ({ key, ...v }));
+    const plaidLive = (await tx.query("SELECT count(*)::int AS n FROM plaid_item WHERE tenant_id=$1 AND environment='production'", [t])).rows[0].n > 0;
+    return { lines, owners, homes, choices, plaidLive };
   });
 }

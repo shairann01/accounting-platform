@@ -179,7 +179,13 @@ export async function bankOverview() {
          LEFT JOIN payout_bank_match m ON m.tenant_id=b.tenant_id AND m.bank_transaction_id=b.id
          LEFT JOIN ota_payout o ON o.tenant_id=m.tenant_id AND o.id=m.ota_payout_id
         WHERE b.tenant_id=$1 ORDER BY b.posted_on DESC, b.amount_minor DESC LIMIT 200`, [t])).rows;
-    return { connections, lines, plaidReady: Boolean(process.env.PLAID_CLIENT_ID && (process.env.PLAID_SECRET ?? process.env.PLAID_CLIENT_SECRET) && process.env.LUMINA_SECRET_KEY), plaidEnv: process.env.PLAID_ENV ?? "sandbox" };
+    const coverage = (await tx.query(
+      `SELECT min(b.posted_on)::text AS first, max(b.posted_on)::text AS last,
+              max(b.posted_on) FILTER (WHERE b.provider_txn_id IS NOT NULL)::text AS plaid_last
+         FROM bank_transaction b JOIN financial_account fa ON fa.tenant_id=b.tenant_id AND fa.id=b.financial_account_id
+        WHERE b.tenant_id=$1 AND fa.purpose='TRUST'`, [t])).rows[0];
+    const liveBank = connections.some((c: any) => c.environment === "production" && c.label);
+    return { connections, lines, coverage, liveBank, plaidReady: Boolean(process.env.PLAID_CLIENT_ID && (process.env.PLAID_SECRET ?? process.env.PLAID_CLIENT_SECRET) && process.env.LUMINA_SECRET_KEY), plaidEnv: process.env.PLAID_ENV ?? "sandbox" };
   });
 }
 

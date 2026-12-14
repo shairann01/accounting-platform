@@ -1,0 +1,403 @@
+{
+ "note": "Relay trust account statements the person uploaded (Oct and Nov 2026), parsed from the PDFs.",
+ "statements": [
+  {
+   "accountLast4": "0000",
+   "periodStart": "2026-10-01",
+   "periodEnd": "2026-10-31",
+   "openingMinor": "3357977",
+   "closingMinor": "2023278",
+   "depositsMinor": "2605105",
+   "withdrawalsMinor": "-3939804",
+   "txns": [
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-10-05",
+     "status": "Settled",
+     "amountMinor": "195786",
+     "balanceAfterMinor": "3553763",
+     "lineNo": 1
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-10-06",
+     "status": "Settled",
+     "amountMinor": "430799",
+     "balanceAfterMinor": "3984562",
+     "lineNo": 2
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-10-06",
+     "status": "Settled",
+     "amountMinor": "67515",
+     "balanceAfterMinor": "4052077",
+     "lineNo": 3
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-10-06",
+     "status": "Settled",
+     "amountMinor": "40872",
+     "balanceAfterMinor": "4092949",
+     "lineNo": 4
+    },
+    {
+     "description": "AIRBNB 4977",
+     "postedOn": "2026-10-07",
+     "status": "Settled",
+     "amountMinor": "1",
+     "balanceAfterMinor": "4092950",
+     "lineNo": 5
+    },
+    {
+     "description": "Aaron (6429)",
+     "postedOn": "2026-10-10",
+     "status": "Settled",
+     "amountMinor": "-979260",
+     "balanceAfterMinor": "3113690",
+     "lineNo": 6
+    },
+    {
+     "description": "Mike Simms (7665)",
+     "postedOn": "2026-10-10",
+     "status": "Settled",
+     "amountMinor": "-1291536",
+     "balanceAfterMinor": "1822154",
+     "lineNo": 7
+    },
+    {
+     "description": "Dylan Fiesel (8574)",
+     "postedOn": "2026-10-10",
+     "status": "Settled",
+     "amountMinor": "-40460",
+     "balanceAfterMinor": "1781694",
+     "lineNo": 8
+    },
+    {
+     "description": "Ammar (4421)",
+     "postedOn": "2026-10-10",
+     "status": "Settled",
+     "amountMinor": "-928548",
+     "balanceAfterMinor": "853146",
+     "lineNo": 9
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-10-13",
+     "status": "Settled",
+     "amountMinor": "30000",
+     "balanceAfterMinor": "883146",
+     "lineNo": 10
+    },
+    {
+     "description": "Lumina (0490)",
+     "postedOn": "2026-10-13",
+     "status": "Settled",
+     "amountMinor": "-700000",
+     "balanceAfterMinor": "183146",
+     "lineNo": 11
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-10-14",
+     "status": "Settled",
+     "amountMinor": "338992",
+     "balanceAfterMinor": "522138",
+     "lineNo": 12
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-10-16",
+     "status": "Settled",
+     "amountMinor": "448766",
+     "balanceAfterMinor": "970904",
+     "lineNo": 13
+    },
+    {
+     "description": "STRIPE",
+     "postedOn": "2026-10-19",
+     "status": "Settled",
+     "amountMinor": "26624",
+     "balanceAfterMinor": "997528",
+     "lineNo": 14
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-10-20",
+     "status": "Settled",
+     "amountMinor": "85075",
+     "balanceAfterMinor": "1082603",
+     "lineNo": 15
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-10-26",
+     "status": "Settled",
+     "amountMinor": "85345",
+     "balanceAfterMinor": "1167948",
+     "lineNo": 16
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-10-26",
+     "status": "Settled",
+     "amountMinor": "323868",
+     "balanceAfterMinor": "1491816",
+     "lineNo": 17
+    },
+    {
+     "description": "AIRBNB 4977",
+     "postedOn": "2026-10-26",
+     "status": "Settled",
+     "amountMinor": "409402",
+     "balanceAfterMinor": "1901218",
+     "lineNo": 18
+    },
+    {
+     "description": "STRIPE",
+     "postedOn": "2026-10-26",
+     "status": "Settled",
+     "amountMinor": "9200",
+     "balanceAfterMinor": "1910418",
+     "lineNo": 19
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-10-28",
+     "status": "Settled",
+     "amountMinor": "112860",
+     "balanceAfterMinor": "2023278",
+     "lineNo": 20
+    }
+   ]
+  },
+  {
+   "accountLast4": "0000",
+   "periodStart": "2026-11-01",
+   "periodEnd": "2026-11-30",
+   "openingMinor": "2023278",
+   "closingMinor": "5525883",
+   "depositsMinor": "6129178",
+   "withdrawalsMinor": "-2626573",
+   "txns": [
+    {
+     "description": "STRIPE",
+     "postedOn": "2026-11-02",
+     "status": "Settled",
+     "amountMinor": "62215",
+     "balanceAfterMinor": "2085493",
+     "lineNo": 1
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-11-02",
+     "status": "Settled",
+     "amountMinor": "398235",
+     "balanceAfterMinor": "2483728",
+     "lineNo": 2
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-11-10",
+     "status": "Settled",
+     "amountMinor": "254446",
+     "balanceAfterMinor": "2738174",
+     "lineNo": 3
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-11-10",
+     "status": "Settled",
+     "amountMinor": "206456",
+     "balanceAfterMinor": "2944630",
+     "lineNo": 4
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-11-10",
+     "status": "Settled",
+     "amountMinor": "76979",
+     "balanceAfterMinor": "3021609",
+     "lineNo": 5
+    },
+    {
+     "description": "Mike Simms (7665)",
+     "postedOn": "2026-11-10",
+     "status": "Settled",
+     "amountMinor": "-480739",
+     "balanceAfterMinor": "2540870",
+     "lineNo": 6
+    },
+    {
+     "description": "Dylan Fiesel (8574)",
+     "postedOn": "2026-11-10",
+     "status": "Settled",
+     "amountMinor": "-138720",
+     "balanceAfterMinor": "2402150",
+     "lineNo": 7
+    },
+    {
+     "description": "Aaron (6429)",
+     "postedOn": "2026-11-11",
+     "status": "Settled",
+     "amountMinor": "-939373",
+     "balanceAfterMinor": "1462777",
+     "lineNo": 8
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-11-12",
+     "status": "Settled",
+     "amountMinor": "200229",
+     "balanceAfterMinor": "1663006",
+     "lineNo": 9
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-11-13",
+     "status": "Settled",
+     "amountMinor": "49764",
+     "balanceAfterMinor": "1712770",
+     "lineNo": 10
+    },
+    {
+     "description": "Lumina (0490)",
+     "postedOn": "2026-11-16",
+     "status": "Settled",
+     "amountMinor": "-1067741",
+     "balanceAfterMinor": "645029",
+     "lineNo": 11
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-11-17",
+     "status": "Settled",
+     "amountMinor": "94877",
+     "balanceAfterMinor": "739906",
+     "lineNo": 12
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-11-17",
+     "status": "Settled",
+     "amountMinor": "404924",
+     "balanceAfterMinor": "1144830",
+     "lineNo": 13
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-11-17",
+     "status": "Settled",
+     "amountMinor": "89401",
+     "balanceAfterMinor": "1234231",
+     "lineNo": 14
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-11-17",
+     "status": "Settled",
+     "amountMinor": "124405",
+     "balanceAfterMinor": "1358636",
+     "lineNo": 15
+    },
+    {
+     "description": "Wander",
+     "postedOn": "2026-11-18",
+     "status": "Settled",
+     "amountMinor": "179550",
+     "balanceAfterMinor": "1538186",
+     "lineNo": 16
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-11-19",
+     "status": "Settled",
+     "amountMinor": "1303412",
+     "balanceAfterMinor": "2841598",
+     "lineNo": 17
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-11-19",
+     "status": "Settled",
+     "amountMinor": "207912",
+     "balanceAfterMinor": "3049510",
+     "lineNo": 18
+    },
+    {
+     "description": "STRIPE",
+     "postedOn": "2026-11-23",
+     "status": "Settled",
+     "amountMinor": "403856",
+     "balanceAfterMinor": "3453366",
+     "lineNo": 19
+    },
+    {
+     "description": "AIRBNB 4977",
+     "postedOn": "2026-11-24",
+     "status": "Settled",
+     "amountMinor": "325663",
+     "balanceAfterMinor": "3779029",
+     "lineNo": 20
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-11-24",
+     "status": "Settled",
+     "amountMinor": "80275",
+     "balanceAfterMinor": "3859304",
+     "lineNo": 21
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-11-24",
+     "status": "Settled",
+     "amountMinor": "108920",
+     "balanceAfterMinor": "3968224",
+     "lineNo": 22
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-11-24",
+     "status": "Settled",
+     "amountMinor": "87116",
+     "balanceAfterMinor": "4055340",
+     "lineNo": 23
+    },
+    {
+     "description": "AIRBNB 4977",
+     "postedOn": "2026-11-27",
+     "status": "Settled",
+     "amountMinor": "487058",
+     "balanceAfterMinor": "4542398",
+     "lineNo": 24
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-11-27",
+     "status": "Settled",
+     "amountMinor": "686809",
+     "balanceAfterMinor": "5229207",
+     "lineNo": 25
+    },
+    {
+     "description": "STRIPE",
+     "postedOn": "2026-11-30",
+     "status": "Settled",
+     "amountMinor": "48415",
+     "balanceAfterMinor": "5277622",
+     "lineNo": 26
+    },
+    {
+     "description": "AIRBNB PAYMENTS",
+     "postedOn": "2026-11-30",
+     "status": "Settled",
+     "amountMinor": "248261",
+     "balanceAfterMinor": "5525883",
+     "lineNo": 27
+    }
+   ]
+  }
+ ]
+}
