@@ -2,6 +2,7 @@ import "server-only";
 import { inTenant, maybeTenantId } from "./db";
 import type { Tx } from "@lumina/engine/db/pool";
 import { stayMoney, type StayMoney } from "@lumina/engine/reports/owner-money";
+import jurisdictionsFile from "../../../config/lumina-tax-jurisdictions.json";
 
 /**
  * Read-only views for the Lumina | Ledger pages. Before the books start (2027-01-01) every owner/Lumina amount here is a
@@ -138,7 +139,7 @@ export async function ledgerToday(key?: string | null) {
       m, homes, stays: stays.length, clean, autoPct: stays.length ? Math.round((clean / stays.length) * 100) : 100,
       owed: sum(custodial.map((s) => s.ownerNet)), owners: owners.size,
       lumina: sum(stays.map((s) => s.luminaNet)), commission: sum(stays.map((s) => s.commission)),
-      needs: await needs(tx, t, 4), k, bank, opening,
+      needs: await needs(tx, t, 4), k, bank, opening, holds: (await bankHolds(tx, t)).size,
     };
   });
 }
@@ -202,7 +203,13 @@ export async function reconcileData(payoutId?: string | null) {
 export interface OwnerRun {
   partyId: string; name: string; homes: Array<{ id: string; name: string; photoUrl: string | null }>;
   amount: bigint; stays: number; issues: string[];
+  /** Owner's money per home this month, for the reserve. */
+  byHome?: Map<string, { amount: bigint; shareBps: number }>;
+  reserve?: bigint; send?: bigint; hold?: string | null;
 }
+
+/** Runs above this total need two different people to approve. */
+export const SECOND_APPROVER_OVER_MINOR = 2_500_000n;
 
 /** What a payout run for the month would pay each owner of a managed (trust) home. Preview only. */
 export async function payoutRun(key?: string | null) {
@@ -218,6 +225,9 @@ export async function payoutRun(key?: string | null) {
         const r: OwnerRun = map.get(o.partyId) ?? { partyId: o.partyId, name: o.name, homes: [], amount: 0n, stays: 0, issues: [] };
         if (!r.homes.some((h) => h.id === s.propertyId)) r.homes.push({ id: s.propertyId, name: s.home, photoUrl: s.photoUrl });
         r.amount += o.amount; r.stays++;
+        r.byHome ??= new Map();
+        const bh = r.byHome.get(s.propertyId) ?? { amount: 0n, shareBps: o.shareBps };
+        bh.amount += o.amount; r.byHome.set(s.propertyId, bh);
         map.set(o.partyId, r);
       }
     }
@@ -233,10 +243,45 @@ export async function payoutRun(key?: string | null) {
       }
     }
     const runs = [...map.values()].sort((a, b) => Number(b.amount - a.amount));
+    const reserves = await reserveTargets(tx, t);
+    const holds = await bankHolds(tx, t);
+    for (const r of runs) {
+      let kept = 0n;
+      for (const [pid, h] of r.byHome ?? []) {
+        const target = ((reserves.get(pid) ?? 0n) * BigInt(h.shareBps)) / 10000n;
+        kept += h.amount > 0n ? (target < h.amount ? target : h.amount) : 0n;
+      }
+      r.reserve = kept; r.send = r.amount - kept;
+      r.hold = holds.get(r.partyId) ?? null;
+    }
     const bank = await trustBank(tx, t);
     const booksStart = (await tx.query("SELECT books_start::text AS b FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t])).rows[0]?.b ?? null;
-    return { m, runs, total: sum(runs.map((r) => r.amount)), ready: runs.filter((r) => !r.issues.length && r.amount > 0n).length, bank, booksStart, noOwner: noOwner.length };
+    const total = sum(runs.map((r) => r.send ?? r.amount));
+    const approvals = (await tx.query(
+      "SELECT approver, approved_at FROM payout_run_approval WHERE tenant_id=$1 AND month=$2 AND total_minor=$3 ORDER BY approved_at", [t, m.key, total.toString()])).rows;
+    const ok = (r: OwnerRun) => !r.issues.length && !r.hold && (r.send ?? 0n) > 0n;
+    return {
+      m, runs, total, reserveTotal: sum(runs.map((r) => r.reserve ?? 0n)), ready: runs.filter(ok).length,
+      readyTotal: sum(runs.filter(ok).map((r) => r.send ?? 0n)), bank, booksStart, noOwner: noOwner.length,
+      approvals, approvalsNeeded: total > SECOND_APPROVER_OVER_MINOR ? 2 : 1,
+    };
   });
+}
+
+/** Current reserve target per home. */
+export async function reserveTargets(tx: Tx, t: string): Promise<Map<string, bigint>> {
+  const rows = (await tx.query(
+    `SELECT DISTINCT ON (property_id) property_id, target_minor FROM owner_reserve WHERE tenant_id=$1 AND valid_from <= current_date
+      ORDER BY property_id, valid_from DESC, created_at DESC`, [t])).rows;
+  return new Map(rows.map((r: any) => [r.property_id as string, BigInt(r.target_minor)]));
+}
+
+/** Owners whose latest bank change hasn't been confirmed by phone: their payouts wait. */
+export async function bankHolds(tx: Tx, t: string): Promise<Map<string, string>> {
+  const rows = (await tx.query(
+    `SELECT DISTINCT ON (party_id) party_id, bank_name, last4, verified_at, created_at FROM owner_bank_change WHERE tenant_id=$1
+      ORDER BY party_id, created_at DESC`, [t])).rows;
+  return new Map(rows.filter((r: any) => !r.verified_at).map((r: any) => [r.party_id as string, `New bank ${r.bank_name} …${r.last4}, not confirmed by phone`]));
 }
 
 /** Managed and co-hosted homes with their owners, for the statement picker. */
@@ -370,5 +415,83 @@ export async function ownersOverview(key?: string | null) {
         WHERE o.tenant_id=$1 AND r.status='confirmed' AND r.check_in >= current_date AND o.valid_from <= current_date AND (o.valid_to IS NULL OR o.valid_to > current_date)
         GROUP BY 1`, [t])).rows.map((r: any) => [r.id as string, r.n as number]));
     return { m, owners: owners.map((o: any) => ({ ...o, month: pay.get(o.id) ?? 0n, upcoming: upcoming.get(o.id) ?? 0 })) };
+  });
+}
+
+/* ---------------- Tax calendar (config/lumina-tax-jurisdictions.json) ---------------- */
+
+
+export interface Jurisdiction {
+  id: string; match: { city?: string; state?: string; model?: string }; name: string;
+  ratePct: number | null; frequency: "monthly" | "quarterly" | null;
+  dueRule: "end_of_next_month" | "end_of_month_after_quarter" | "day_20_next_month" | null;
+  files: string; platformCollects: boolean | null; confirmed: boolean; dueConfirmed: boolean; source: string | null; note: string;
+}
+export const JURISDICTIONS = (jurisdictionsFile as { jurisdictions: Jurisdiction[] }).jurisdictions;
+
+const lastDay = (monthKey: string) => { const m = month(monthKey); return new Date(Date.parse(m.to) - 86400000).toISOString().slice(0, 10); };
+
+/** The return period whose due date is the next one on or after `today`, with that due date. */
+export function nextFiling(j: Jurisdiction, today: string): { from: string; to: string; label: string; due: string } | null {
+  if (!j.frequency || !j.dueRule) return null;
+  const cur = today.slice(0, 7);
+  const candidates: Array<{ start: string; months: number }> = [];
+  if (j.frequency === "monthly") for (let i = -2; i <= 1; i++) candidates.push({ start: shiftMonth(cur, i), months: 1 });
+  else {
+    const [y, m] = cur.split("-").map(Number) as [number, number];
+    const qStart = `${y}-${String(Math.floor((m - 1) / 3) * 3 + 1).padStart(2, "0")}`;
+    for (let i = -6; i <= 3; i += 3) candidates.push({ start: shiftMonth(qStart, i), months: 3 });
+  }
+  for (const c of candidates) {
+    const endKey = shiftMonth(c.start, c.months - 1);
+    const due = j.dueRule === "day_20_next_month" ? `${shiftMonth(endKey, 1)}-20` : lastDay(shiftMonth(endKey, 1));
+    if (due >= today) {
+      const a = month(c.start), b = month(endKey);
+      const label = c.months === 1 ? a.label : `Q${Math.floor((Number(c.start.slice(5)) - 1) / 3) + 1} ${c.start.slice(0, 4)} (${a.short}–${b.short})`;
+      return { from: a.from, to: b.to, label, due };
+    }
+  }
+  return null;
+}
+
+export interface TaxCalendarRow {
+  j: Jurisdiction | null; homes: string[]; label: string;
+  period: { from: string; to: string; label: string; due: string } | null;
+  daysLeft: number | null; collected: bigint; rent: bigint; expected: bigint | null; airbnbRemits: boolean;
+}
+
+/** One row per tax jurisdiction Lumina's homes fall in: rate, who files, next due date, tax collected vs. expected. */
+export async function taxCalendar() {
+  if (!(await maybeTenantId())) return null;
+  const today = todayKey();
+  return inTenant(async (tx, t) => {
+    const props = (await tx.query(
+      `SELECT p.id, p.display_name, p.address->>'city' AS city, p.address->>'state' AS state,
+              (SELECT operating_model FROM management_agreement m WHERE m.tenant_id=p.tenant_id AND m.property_id=p.id AND m.valid_from <= $2::date AND (m.valid_to IS NULL OR m.valid_to > $2::date) ORDER BY valid_from DESC LIMIT 1) AS model
+         FROM property p WHERE p.tenant_id=$1`, [t, today])).rows as Array<{ id: string; display_name: string; city: string | null; state: string | null; model: string | null }>;
+    const rows = new Map<string, { j: Jurisdiction | null; label: string; ids: string[]; homes: string[] }>();
+    for (const p of props) {
+      if (!p.model || p.model === "EXCLUDED") continue;
+      const j = JURISDICTIONS.find((x) => x.match.model ? x.match.model === p.model : x.match.city === p.city && x.match.state === p.state) ?? null;
+      const key = j?.id ?? `unset:${p.city}|${p.state}`;
+      const r = rows.get(key) ?? { j, label: j?.name ?? `${p.city ?? "Unknown city"}, ${p.state ?? ""}`, ids: [], homes: [] };
+      r.ids.push(p.id); r.homes.push(p.display_name.replace(/ – .*$/, "").replace(/ - New$/, "")); rows.set(key, r);
+    }
+    const remitIds = new Set((await tx.query(
+      `SELECT DISTINCT property_id FROM ota_payout_line WHERE tenant_id=$1 AND property_id IS NOT NULL AND coalesce(channel_remitted_tax_minor,0) <> 0`, [t])).rows.map((r: any) => r.property_id as string));
+    const periods = [...rows.values()].map((r) => (r.j ? nextFiling(r.j, today) : null));
+    const starts = periods.filter(Boolean).map((p) => p!.from).sort();
+    const stays = starts.length ? await stayMoney(tx, t, starts[0]!, periods.filter(Boolean).map((p) => p!.to).sort().at(-1)!) : [];
+    const out: TaxCalendarRow[] = [...rows.values()].map((r, i) => {
+      const period = periods[i] ?? null;
+      const xs = period ? stays.filter((s) => r.ids.includes(s.propertyId) && s.checkOut >= period.from && s.checkOut < period.to) : [];
+      const collected = sum(xs.map((s) => s.taxes));
+      const rent = sum(xs.map((s) => s.payout - s.taxes));
+      const expected = period && r.j?.ratePct != null && !r.j.platformCollects ? (rent * BigInt(Math.round(r.j.ratePct * 100))) / 10000n : null;
+      const daysLeft = period ? Math.round((Date.parse(period.due) - Date.parse(today)) / 86400000) : null;
+      return { j: r.j, homes: r.homes.sort(), label: r.label, period, daysLeft, collected, rent, expected, airbnbRemits: r.ids.some((id) => remitIds.has(id)) };
+    });
+    const rank = (r: TaxCalendarRow) => (r.j?.files === "Owner" ? 2 : r.daysLeft == null ? 1 : 0);
+    return out.sort((a, b) => rank(a) - rank(b) || (a.daysLeft ?? 0) - (b.daysLeft ?? 0));
   });
 }

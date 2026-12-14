@@ -56,3 +56,10 @@ export function MonthPicker({ path, current, months, extra = {} }: { path: strin
     </form>
   );
 }
+
+/** The one-line result of a form action, passed back as ?msg=ok:… or ?msg=err:… */
+export function ActionNote({ msg }: { msg?: string | null }) {
+  if (!msg) return null;
+  const ok = msg.startsWith("ok:");
+  return <div className={`notice ${ok ? "ok" : "warn"}`} role="status">{msg.slice(msg.indexOf(":") + 1)}</div>;
+}

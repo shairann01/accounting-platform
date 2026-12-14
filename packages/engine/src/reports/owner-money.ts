@@ -11,7 +11,9 @@ import { termsForReservation } from "../identity/terms.js";
 export interface StayMoney {
   reservationId: string; propertyId: string; home: string; photoUrl: string | null; model: string | null;
   channel: string; code: string | null; checkIn: string; checkOut: string; nights: number;
-  payout: bigint; taxes: bigint; ownerGross: bigint; channelFeeOwner: bigint; commission: bigint; ownerNet: bigint; luminaNet: bigint;
+  payout: bigint; taxes: bigint;
+  /** Guest security deposit billed inside the booking: held for the guest, never revenue, left out of every split. */
+  deposit: bigint; ownerGross: bigint; channelFeeOwner: bigint; commission: bigint; ownerNet: bigint; luminaNet: bigint;
   rateBps: number | null;
   /** Why the split couldn't be worked out, in plain words (no terms, payout doesn't add up). */
   issue: string | null;
@@ -37,12 +39,14 @@ export async function stayMoney(
   for (const r of rows) {
     const c = r.components ?? {};
     const comps = Object.fromEntries(Object.entries((c.components ?? {}) as Record<string, string>).map(([k, v]) => [k, BigInt(v)]));
-    const payout = BigInt(r.expected_payout_minor ?? 0);
+    const deposit = comps.security_deposit ?? 0n;
+    delete comps.security_deposit;
+    const payout = BigInt(r.expected_payout_minor ?? 0) - deposit;
     const taxes = BigInt(c.taxesInPayout ?? 0);
     const base: StayMoney = {
       reservationId: r.id, propertyId: r.property_id, home: r.display_name, photoUrl: r.photo_url, model: r.model,
       channel: r.channel, code: r.confirmation_code, checkIn: r.ci, checkOut: r.co, nights: r.nights ?? 0,
-      payout, taxes, ownerGross: 0n, channelFeeOwner: 0n, commission: 0n, ownerNet: 0n, luminaNet: 0n, rateBps: null, issue: null, owners: [],
+      payout, taxes, deposit, ownerGross: 0n, channelFeeOwner: 0n, commission: 0n, ownerNet: 0n, luminaNet: 0n, rateBps: null, issue: null, owners: [],
     };
     if (r.model === "ARBITRAGE") { out.push({ ...base, luminaNet: payout - taxes }); continue; }
     if (r.model === "EXCLUDED") continue;

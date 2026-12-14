@@ -1,22 +1,27 @@
 import Link from "next/link";
 import { payoutRun, month, shiftMonth, todayKey } from "@/lib/ledger";
 import { usd, shortDay } from "@/lib/format";
-import { Hero, MonthPicker, Panel, Ring, Thumb } from "@/components/ledger-ui";
+import { ActionNote, Hero, MonthPicker, Panel, Ring, Thumb } from "@/components/ledger-ui";
+import { reserveRows } from "@/lib/controls";
+import { approveRunAction, setReserveAction } from "@/lib/actions";
 import { WaitingForGuesty } from "@/components/ui";
 
-export default async function PayoutsPage({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
+export default async function PayoutsPage({ searchParams }: { searchParams: Promise<{ m?: string; msg?: string }> }) {
   const sp = await searchParams;
   const d = await payoutRun(sp.m);
   if (!d) return <WaitingForGuesty />;
-  const { m, runs, total, ready, bank, booksStart } = d;
+  const { m, runs, total, ready, bank, booksStart, approvals, approvalsNeeded } = d;
+  const reserves = await reserveRows();
+  const approved = approvals.length >= approvalsNeeded;
   const live = booksStart && booksStart <= todayKey();
   const pct = bank && bank.balance > 0n ? Math.min(100, Math.round(Number((total * 1000n) / bank.balance) / 10)) : null;
   const after = bank ? bank.balance - total : null;
   const months = Array.from({ length: 6 }, (_, i) => month(shiftMonth(todayKey().slice(0, 7), 1 - i)));
   const hero = runs.find((r) => r.homes[0]?.photoUrl)?.homes[0]?.photoUrl ?? null;
-  const fix = runs.filter((r) => r.issues.length).length;
+  const fix = runs.filter((r) => r.issues.length || r.hold).length;
 
   return (<>
+    <ActionNote msg={sp.msg} />
     <div className="cols-main">
       <Hero photo={hero} className="">
         <div>
@@ -26,7 +31,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
             {live ? "Held funds stay protected and can't be spent." : `Preview only. Nothing is sent until the books start ${booksStart ? shortDay(booksStart) : "January 1"} and Ramp confirms trust payouts.`}</p>
         </div>
         <div className="hero-actions">
-          <button className="btn-gold" type="button" disabled title="Payments are switched off until Ramp confirms trust payouts">Approve {ready} ready payouts</button>
+          <a className="btn-gold" href="#approve">{approved ? `Approved by ${approvals.map((a: any) => a.approver).join(" and ")}` : `Approve ${ready} ready payouts`}</a>
           {fix ? <Link className="btn-ghost-light" href="/problems">Fix {fix} first</Link> : null}
         </div>
       </Hero>
@@ -50,9 +55,9 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
                 <td><Link href={`/owners/${r.partyId}`} className="homecell" style={{ color: "inherit" }}><Thumb url={r.homes[0]?.photoUrl} />
                   <span>{r.name}<small>{r.homes.map((h) => h.name).join(", ")}</small></span></Link></td>
                 <td className="num soft">{r.stays}</td>
-                <td className="num"><b>{usd(r.amount)}</b></td>
-                <td className="num soft">Not set</td>
-                <td>{r.issues.length ? <span className="chip warn">{r.issues[0]}</span> : r.amount === 0n ? <span className="chip wait">Nothing to pay</span> : <span className="chip">Ready</span>}</td>
+                <td className="num"><b>{usd(r.send ?? r.amount)}</b></td>
+                <td className="num soft">{r.reserve ? usd(r.reserve) : "–"}</td>
+                <td>{r.hold ? <span className="chip bad">On hold: {r.hold}</span> : r.issues.length ? <span className="chip warn">{r.issues[0]}</span> : (r.send ?? r.amount) === 0n ? <span className="chip wait">Nothing to pay</span> : <span className="chip">Ready</span>}</td>
               </tr>))}</tbody>
             <tfoot><tr><td>{runs.length} owners</td><td /><td className="num">{usd(total)}</td><td /><td /></tr></tfoot>
           </table>)}
@@ -60,10 +65,20 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
       </Panel>
 
       <div className="stack">
+        <Panel title="Approvals" id="approve" right={`${approvals.length} of ${approvalsNeeded}`}>
+          <p style={{ margin: "0 0 10px" }}>{approvalsNeeded === 2 ? `Runs over $25,000 need two different people.` : "One approval is enough for this run."} Approving records the decision; nothing is sent from here.</p>
+          {approvals.map((a: any) => <div className="legend-row" key={a.approver}><span><span className="pill ok" style={{ marginRight: 8 }}>✓</span>{a.approver}</span><b className="muted" style={{ fontWeight: 400 }}>{shortDay(new Date(a.approved_at).toISOString())}</b></div>)}
+          {!approved && runs.length ? (
+            <form action={approveRunAction} className="ask-box" style={{ marginTop: 8 }}>
+              <input type="hidden" name="month" value={m.key} /><input type="hidden" name="total" value={total.toString()} />
+              <input name="by" placeholder="Your name" aria-label="Your name" required /><button className="btn-dark" type="submit">Approve {usd(total)}</button>
+            </form>) : null}
+          {approved ? <p className="ghost-note" style={{ margin: "8px 0 0" }}>Fully approved. If any amount changes, the approvals reset.</p> : null}
+        </Panel>
         <Panel title="What happens next">
           <div className="step-list">
             <div className="s"><i className="now" /><div><b>Statements published</b><small>Owners see them in their app on the 5th</small></div></div>
-            <div className="s"><i /><div><b>You approve the run</b><small>One tap, with a second person for runs over $25,000</small></div></div>
+            <div className="s"><i className={approved ? "done" : ""} /><div><b>You approve the run</b><small>{approvalsNeeded === 2 ? "Two different people, because this run is over $25,000" : "One approval"}{approved ? " · done" : ""}</small></div></div>
             <div className="s"><i /><div><b>ACH sent from the trust account</b><small>Through Ramp, once Ramp confirms trust payouts</small></div></div>
             <div className="s"><i /><div><b>Owners paid and notified</b><small>Text and email the same day</small></div></div>
           </div>
@@ -74,5 +89,14 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
         </Panel>
       </div>
     </div>
+    <Panel title="Owner reserves" id="reserves" right="Kept in trust for repairs and supplies">
+      <p style={{ margin: "0 0 10px" }}>Each managed home can keep a set amount back from the owner's payout. Co-owners share it by their ownership split. In this preview the reserve starts empty in January, so the first payout tops it up.</p>
+      <table className="lt"><thead><tr><th>Home</th><th className="num">Reserve now</th><th>Change it</th></tr></thead>
+        <tbody>{reserves.map((h: any) => (
+          <tr key={h.id}><td>{h.display_name}</td><td className="num">{h.target != null ? usd(h.target) : <span className="muted">None</span>}</td>
+            <td><form action={setReserveAction} className="sel-row" style={{ gap: 6 }}><input type="hidden" name="property" value={h.id} />
+              <input name="target" placeholder="$ amount" style={{ width: 110 }} aria-label="Reserve amount" required /><input name="by" placeholder="Your name" style={{ width: 120 }} aria-label="Your name" />
+              <button className="btn-line" type="submit">Save</button></form></td></tr>))}</tbody></table>
+    </Panel>
   </>);
 }

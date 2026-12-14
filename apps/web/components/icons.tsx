@@ -18,5 +18,6 @@ export const Icon = {
   reports: () => <svg viewBox="0 0 24 24" aria-hidden="true" {...P}><path d="M5 20V12M10 20V6M15 20v-9M20 20V9" /></svg>,
   ask: () => <svg viewBox="0 0 24 24" aria-hidden="true" {...P}><path d="M4 5h16v11H9l-5 4z" /></svg>,
   owner: () => <svg viewBox="0 0 24 24" aria-hidden="true" {...P}><circle cx="12" cy="8" r="3.5" /><path d="M5 20c1-3.6 3.8-5.5 7-5.5s6 1.9 7 5.5" /></svg>,
+  deposits: () => <svg viewBox="0 0 24 24" aria-hidden="true" {...P}><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z" /><path d="M9 12l2 2 4-4" /></svg>,
   chev: () => <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" {...P}><path d="M9 6l6 6-6 6" /></svg>,
 };

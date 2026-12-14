@@ -6,6 +6,7 @@ import { WaitingForGuesty } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { KIND_LABELS } from "@/lib/labels";
 import { uploadAirbnbAction } from "./actions";
+import { payoutAlerts } from "@/lib/controls";
 
 const neg = (v: any) => { if (v == null || BigInt(v) === 0n) return "–"; const a = BigInt(v) < 0n ? -BigInt(v) : BigInt(v); return `-${usd(a)}`; };
 
@@ -14,6 +15,7 @@ export default async function ReconcilePage({ searchParams }: { searchParams: Pr
   const d = await reconcileData(sp.p);
   if (!d) return (<><LedgerHeader eyebrow="Reconcile" title="One deposit. Every dollar explained." /><WaitingForGuesty /></>);
   const { pick, lines, where, k, recent } = d;
+  const alerts = await payoutAlerts();
   const pct = k.lines ? Math.round((k.matched / k.lines) * 1000) / 10 : 0;
   const bookings = [...new Set(lines.filter((l) => l.confirmation_code).map((l) => l.confirmation_code))];
   const linesSum = lines.reduce((s, l) => s + BigInt(l.amount_minor), 0n);
@@ -39,6 +41,7 @@ export default async function ReconcilePage({ searchParams }: { searchParams: Pr
     </div>
 
     <div className="cols-main">
+      <div className="stack">
       <section className="panel">
         {!pick ? (
           <div className="coming"><Icon.reconcile /><div><b>No Airbnb payouts yet</b><small>Add your Airbnb transaction file below and every deposit shows up here, split by booking.</small></div></div>
@@ -73,6 +76,18 @@ export default async function ReconcilePage({ searchParams }: { searchParams: Pr
           </div>
         </>)}
       </section>
+      <Panel title="Late or missing payouts" right={alerts ? `${alerts.missing.length + alerts.notInBank.length}` : undefined}>
+        {!alerts || (!alerts.cover?.a && !alerts.bankCover?.a) ? <p className="muted" style={{ margin: 0 }}>Turns on once an Airbnb file or bank lines are loaded.</p> : (<>
+          <p style={{ margin: "0 0 10px" }}>Airbnb pays about a day after check-in. Ledger flags bookings with no payout 3 days after check-in, and trust payouts that haven't reached the bank after 5 days. Co-hosted homes and homes Airbnb pays to another account are skipped. Only dates the files cover are checked{alerts.cover?.a ? ` (Airbnb ${shortDay(alerts.cover.a)} to ${shortDay(alerts.cover.b)}` : ""}{alerts.bankCover?.a ? `, bank ${shortDay(alerts.bankCover.a)} to ${shortDay(alerts.bankCover.b)})` : alerts.cover?.a ? ")" : ""}.</p>
+          {alerts.missing.length === 0 && alerts.notInBank.length === 0 ? <span className="chip">Nothing late</span> : (
+            <table className="lt"><tbody>
+              {alerts.notInBank.slice(0, 8).map((o: any) => (<tr key={o.id}><td><span className="chip bad">Not in bank</span></td><td>Airbnb payout {o.reference_code ?? ""}</td><td className="soft">paid {shortDay(o.d)}</td><td className="num"><b>{usd(o.paid_out_minor)}</b></td></tr>))}
+              {alerts.missing.slice(0, 12).map((r: any) => (<tr key={r.id}><td><span className="chip warn">No payout</span></td><td><Link href={`/properties/${r.property_id}`}>{r.home}</Link> · {r.confirmation_code}</td><td className="soft">checked in {shortDay(r.ci)}</td><td className="num"><b>{usd(r.expected_payout_minor)}</b></td></tr>))}
+            </tbody></table>)}
+          {alerts.missing.length > 12 ? <p className="ghost-note" style={{ margin: "8px 0 0" }}>{alerts.missing.length - 12} more. Often these were paid to another Airbnb account; adding that account's file clears them.</p> : null}
+        </>)}
+      </Panel>
+      </div>
 
       <div className="stack">
         <Panel title="Where it goes">

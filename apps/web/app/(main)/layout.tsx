@@ -18,6 +18,7 @@ export default async function MainLayout({ children }: { children: ReactNode }) 
         <NavItem href="/reconcile" icon={<Icon.reconcile />} label="Reconcile" count={c.inbox} hot={c.inbox > 0} also={["/problems"]} />
         <NavItem href="/payouts" icon={<Icon.payouts />} label="Payouts" />
         <NavItem href="/statements" icon={<Icon.statements />} label="Statements" />
+        <NavItem href="/deposits" icon={<Icon.deposits />} label="Deposits" />
         <NavItem href="/owners" icon={<Icon.owner />} label="Owners" />
         <div className="nav-gap" />
 

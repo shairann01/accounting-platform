@@ -4,6 +4,7 @@ import { usd, usd0, shortDay } from "@/lib/format";
 import { Hero, Panel, Ring, Thumb } from "@/components/ledger-ui";
 import { WaitingForGuesty } from "@/components/ui";
 import { KIND_LABELS } from "@/lib/labels";
+import { deposits, payoutAlerts } from "@/lib/controls";
 
 const ago = (d: Date | string | null) => {
   if (!d) return "not yet";
@@ -23,7 +24,13 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   if (!d || d.k.homes === 0) return (<><Hero><div><div className="eyebrow">Getting started</div><h1>Your homes are on their way.</h1><p>The app fills itself from Guesty every morning at 5 AM Pacific.</p></div></Hero><WaitingForGuesty /></>);
 
   const { m, homes, k, bank, opening } = d;
-  const n = k.needs as number;
+  const [dep, alerts] = await Promise.all([deposits(), payoutAlerts()]);
+  const extra: Array<{ id: string; bad: boolean; title: string; sub: string; href: string; label: string }> = [];
+  if (d.holds) extra.push({ id: "holds", bad: true, title: `${d.holds} ${d.holds === 1 ? "owner's" : "owners'"} payouts on hold`, sub: "New bank details need a phone check before any money goes out", href: "/payouts", label: "See who" });
+  if (dep?.toDecide) extra.push({ id: "dep", bad: dep.overdue > 0, title: `${dep.toDecide} security ${dep.toDecide === 1 ? "deposit" : "deposits"} to settle`, sub: dep.overdue ? `${dep.overdue} past the 14-day mark` : "Refund or keep for damage", href: "/deposits", label: "Decide" });
+  const late = (alerts?.missing.length ?? 0) + (alerts?.notInBank.length ?? 0);
+  if (late) extra.push({ id: "late", bad: (alerts?.notInBank.length ?? 0) > 0, title: `${late} late or missing ${late === 1 ? "payout" : "payouts"}`, sub: "Bookings with no Airbnb payout, or payouts not seen in the bank", href: "/reconcile", label: "Check" });
+  const n = (k.needs as number) + extra.length;
   const hero = homes.find((h) => h.photoUrl)?.photoUrl ?? null;
   const live = k.books_start && k.books_start <= now.toISOString().slice(0, 10);
   const headline = n === 0 ? <>Your {m.label.split(" ")[0]} is worked out.<br />Nothing needs you.</>
@@ -49,7 +56,9 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
 
     <div className="cols-3">
       <Panel title="Needs you" right={n ? `Est. ${Math.max(2, Math.min(n, 4) * 2)} min` : "All clear"}>
-        {d.needs.length === 0 ? <p className="muted">Nothing is waiting on a person.</p> : d.needs.map((e: any) => {
+        {extra.map((x) => (
+          <div className="need" key={x.id}><span className={`d${x.bad ? " bad" : ""}`} /><div><b>{x.title}</b><small>{x.sub}</small></div><Link className="btn-line" href={x.href}>{x.label}</Link></div>))}
+        {d.needs.length === 0 && !extra.length ? <p className="muted">Nothing is waiting on a person.</p> : d.needs.slice(0, Math.max(1, 4 - extra.length)).map((e: any) => {
           const a = NEED_ACTIONS[e.kind] ?? { label: "Review", href: "/problems" };
           return (
             <div className="need" key={e.id}>
