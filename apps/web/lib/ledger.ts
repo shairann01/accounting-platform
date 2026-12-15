@@ -341,8 +341,9 @@ export async function statementData(propertyId: string, key?: string | null) {
     const p = (await tx.query("SELECT id, display_name, photo_url, address FROM property WHERE tenant_id=$1 AND id=$2", [t, propertyId])).rows[0];
     if (!p) return null;
     const from = first.from < yearStart ? first.from : yearStart;
-    const all = await stayMoney(tx, t, from, m.to, { propertyId });
-    const inM = (s: StayMoney, mm: Month) => s.checkOut >= mm.from && s.checkOut < mm.to;
+    const all = await stayMoney(tx, t, from, shiftMonth(m.key, 2) + "-01", { propertyId }); // stays that start this month can end next month
+    // A stay belongs to the month it starts in (how Lumina's owner statements have always counted it).
+    const inM = (s: StayMoney, mm: Month) => s.checkIn >= mm.from && s.checkIn < mm.to;
     const cur = all.filter((s) => inM(s, m));
     const prevM = month(shiftMonth(m.key, -1));
     const prev = all.filter((s) => inM(s, prevM));
@@ -360,11 +361,15 @@ export async function statementData(propertyId: string, key?: string | null) {
     const next = (await tx.query(
       `SELECT r.check_in::text AS ci, r.check_out::text AS co, r.nights, r.channel FROM reservation r
         WHERE r.tenant_id=$1 AND r.property_id=$2 AND r.status='confirmed' AND r.check_in >= current_date ORDER BY r.check_in LIMIT 3`, [t, propertyId])).rows;
-    const ytd = sum(all.filter((s) => s.checkOut >= yearStart && s.checkOut < m.to).map((s) => s.ownerNet));
+    const ytd = sum(all.filter((s) => s.checkIn >= yearStart && s.checkIn < m.to).map((s) => s.ownerNet));
     const nextIds = next.length ? await stayMoney(tx, t, todayKey(), "2999-01-01", { propertyId }) : [];
     const { listCharges } = await import("@lumina/engine/expenses/charges");
     const charges = await listCharges(tx, t, { propertyId, from: m.from, to: m.to });
-    return { p, m, prevM, cur, prev, months, owners, model, next, nextMoney: nextIds.filter((s) => s.checkIn >= todayKey()).slice(0, 3), ytd, daysInMonth: daysIn(m), charges };
+    const { getStatement, statementSettings } = await import("@lumina/engine/reports/statements");
+    const draft = await getStatement(tx, t, propertyId, m.key);
+    const settings = await statementSettings(tx, t);
+    const booksStart = (await tx.query("SELECT books_start::text AS d FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t])).rows[0]?.d as string | null;
+    return { p, m, prevM, cur, prev, months, owners, model, next, nextMoney: nextIds.filter((s) => s.checkIn >= todayKey()).slice(0, 3), ytd, daysInMonth: daysIn(m), charges, draft, settings, booksStart };
   });
 }
 
