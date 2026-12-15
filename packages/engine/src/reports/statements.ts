@@ -11,6 +11,9 @@
  */
 import type { Tx } from "../db/pool.js";
 import { addManualCharge, voidCharge, booksStart } from "../expenses/charges.js";
+import { stayMoney, type StayMoney } from "./owner-money.js";
+import { allocate, applyBps } from "../money/money.js";
+import { postDesiredState, type LineSpec } from "../ledger/posting.js";
 
 export type Section = "CARE" | "CLEANING" | "UPSELL" | "CREDIT" | "CHARGE" | "HELD";
 export const SECTIONS: Record<Section, { label: string; owner: "pays" | "gets" }> = {
@@ -78,17 +81,19 @@ export async function addStatementLine(tx: Tx, tenantId: string, legalEntityId: 
     `INSERT INTO statement_line (tenant_id, statement_id, section, label, amount_minor, line_on, charge_id, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
     [tenantId, sid, i.section, label, i.amountMinor.toString(), on, chargeId, by])).rows[0].id as string;
   await log(tx, tenantId, sid, "added a line", by, { section: i.section, label, amount: i.amountMinor.toString(), charged: !!chargeId });
+  await postStatementCommission(tx, tenantId, legalEntityId, i.propertyId, i.monthKey);
   return { id, posted: !!chargeId };
 }
 
 export async function removeStatementLine(tx: Tx, tenantId: string, legalEntityId: string, lineId: string, by: string) {
-  const l = (await tx.query(`SELECT l.id, l.statement_id, l.charge_id, l.label, s.status FROM statement_line l JOIN owner_statement s ON s.tenant_id=l.tenant_id AND s.id=l.statement_id
+  const l = (await tx.query(`SELECT l.id, l.statement_id, l.charge_id, l.label, s.status, s.property_id, to_char(s.month,'YYYY-MM') AS mk FROM statement_line l JOIN owner_statement s ON s.tenant_id=l.tenant_id AND s.id=l.statement_id
      WHERE l.tenant_id=$1 AND l.id=$2 AND l.voided_at IS NULL`, [tenantId, lineId])).rows[0];
   if (!l) throw new Error("That line wasn't found.");
   if (l.status === "FINAL") throw new Error("This statement is final. Reopen it to change it.");
   if (l.charge_id) await voidCharge(tx, tenantId, legalEntityId, l.charge_id, "Removed from the owner statement", by);
   await tx.query(`UPDATE statement_line SET voided_at=now(), voided_by=$3 WHERE tenant_id=$1 AND id=$2`, [tenantId, lineId, by]);
   await log(tx, tenantId, l.statement_id, "removed a line", by, { label: l.label });
+  await postStatementCommission(tx, tenantId, legalEntityId, l.property_id, l.mk);
 }
 
 export async function setStatementNote(tx: Tx, tenantId: string, propertyId: string, monthKey: string, note: string, by: string) {
@@ -119,4 +124,78 @@ export async function saveStatementSettings(tx: Tx, tenantId: string, s: { foote
   await tx.query(`INSERT INTO statement_setting (tenant_id, footer, tagline, updated_by) VALUES ($1,$2,$3,$4)
     ON CONFLICT (tenant_id) DO UPDATE SET footer=EXCLUDED.footer, tagline=EXCLUDED.tagline, updated_by=EXCLUDED.updated_by, updated_at=now()`,
     [tenantId, s.footer.trim().slice(0, 300) || null, s.tagline.trim().slice(0, 120) || null, by]);
+}
+
+/** Stays that count on a month's statement: those that check in during the month (same rule as the PDFs). */
+export async function staysForStatement(tx: Tx, tenantId: string, propertyId: string, monthKey: string): Promise<StayMoney[]> {
+  const first = monthStart(monthKey), end = nextMonth(first);
+  const after = nextMonth(end);
+  return (await stayMoney(tx, tenantId, first, nextMonth(after), { propertyId })).filter((x) => x.checkIn >= first && x.checkIn < end);
+}
+
+export interface CommissionAdjustment { reductionMinor: bigint; rateBps: number; sections: string[]; chargesMinor: bigint; baseMinor: bigint; commissionMinor: bigint }
+
+/**
+ * Where a home's terms take owner-paid statement lines off the commission base (224 2nd St: "20% of net rental revenue
+ * less maintenance and supplies"), the commission comes down by the difference, worked out once on the month's total so
+ * it matches the statement: stays' commission − rate × (stays' base − those lines), never below zero commission.
+ */
+export function commissionAdjustment(stays: StayMoney[], lines: Array<{ section: string; amount_minor: string | bigint }>): CommissionAdjustment | null {
+  const using = stays.filter((s) => !s.issue && s.lessChargeSections.length && s.rateBps != null);
+  if (!using.length) return null;
+  const rateBps = using[using.length - 1]!.rateBps!;
+  const sections = using[using.length - 1]!.lessChargeSections;
+  const chargesMinor = lines.filter((l) => sections.includes(l.section)).reduce((a, l) => a + BigInt(l.amount_minor), 0n);
+  if (!chargesMinor) return null;
+  const baseMinor = using.reduce((a, s) => a + s.commissionBase, 0n);
+  const commissionMinor = using.reduce((a, s) => a + s.commission, 0n);
+  const after = baseMinor - chargesMinor > 0n ? applyBps(baseMinor - chargesMinor, rateBps) : 0n;
+  const reductionMinor = commissionMinor - after > 0n ? commissionMinor - after : 0n;
+  return { reductionMinor, rateBps, sections, chargesMinor, baseMinor, commissionMinor };
+}
+
+export const STATEMENT_COMMISSION_RULE = "statement-commission@1";
+
+/**
+ * Books the commission reduction for a month the books cover, at a home whose money Lumina holds: the owners are owed
+ * more (T2100) and Lumina's share comes down (T2300 / O1300, O4000). Re-running posts only the change.
+ */
+export async function postStatementCommission(tx: Tx, tenantId: string, legalEntityId: string, propertyId: string, monthKey: string) {
+  const first = monthStart(monthKey), end = nextMonth(first);
+  const start = await booksStart(tx, tenantId, legalEntityId);
+  if (!start || end <= start) return { status: "before the books start" };
+  const on = first < start ? start : first;
+  if ((await homeModel(tx, tenantId, propertyId, on)) !== "CUSTODIAL") return { status: "not a home whose money Lumina holds" };
+  const { lines: stLines } = await getStatement(tx, tenantId, propertyId, monthKey);
+  const adj = commissionAdjustment(await staysForStatement(tx, tenantId, propertyId, monthKey), stLines);
+  const amount = adj?.reductionMinor ?? 0n;
+  const desired: LineSpec[] = [];
+  if (amount) {
+    const owners = (await tx.query(`SELECT owner_party_id, share_bps FROM ownership WHERE tenant_id=$1 AND property_id=$2 AND valid_from <= $3 AND (valid_to IS NULL OR valid_to > $3) ORDER BY owner_party_id`,
+      [tenantId, propertyId, on])).rows;
+    if (!owners.length) throw new Error("This home has no owner on file.");
+    for (const p of allocate(amount, owners.map((o: any) => ({ key: String(o.owner_party_id), weight: BigInt(o.share_bps) })))) {
+      desired.push({ book: "TRUST", account: "T2100", amountMinor: -p.amountMinor, partyId: p.key, propertyId, component: "commission" });
+    }
+    desired.push({ book: "TRUST", account: "T2300", amountMinor: amount },
+      { book: "OPERATING", account: "O1300", amountMinor: -amount },
+      { book: "OPERATING", account: "O4000", amountMinor: amount, propertyId });
+  }
+  return postDesiredState(tx, tenantId, {
+    legalEntityId, type: "S-1 StatementCommissionAdjusted", naturalDate: on, subjectType: "property", subjectId: propertyId,
+    inputs: { month: monthKey, adjustment: adj ? { ...adj, reductionMinor: adj.reductionMinor.toString(), chargesMinor: adj.chargesMinor.toString(), baseMinor: adj.baseMinor.toString(), commissionMinor: adj.commissionMinor.toString() } : null },
+    originatingSource: "statements", actor: { kind: "RULE", id: STATEMENT_COMMISSION_RULE }, postingRule: STATEMENT_COMMISSION_RULE,
+    memo: `Commission less owner-paid lines, ${monthKey}`, streamKey: `statement-commission:${propertyId}:${monthKey}`,
+  }, desired);
+}
+
+/** Re-books every statement's commission adjustment from the books start on (stays can change after a line is added). */
+export async function postAllStatementCommissions(tx: Tx, tenantId: string, legalEntityId: string) {
+  const start = await booksStart(tx, tenantId, legalEntityId);
+  if (!start) return { skipped: "books not started" };
+  const rows = (await tx.query(`SELECT DISTINCT s.property_id, to_char(s.month,'YYYY-MM') AS mk FROM owner_statement s
+     WHERE s.tenant_id=$1 AND s.month >= date_trunc('month', $2::date)`, [tenantId, start])).rows;
+  let changed = 0;
+  for (const r of rows) if ((await postStatementCommission(tx, tenantId, legalEntityId, r.property_id, r.mk) as any).status !== "no_change") changed++;
+  return { statements: rows.length, changed };
 }

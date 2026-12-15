@@ -59,7 +59,8 @@ export function computeCustodialSplit(f: ReservationFacts, terms: AgreementTerms
   const computedPayout = gross - f.otaHostFee + (f.taxesInPayout ?? 0n);
   if (computedPayout !== f.expectedPayout) throw new PayoutVariance(f.expectedPayout, computedPayout);
 
-  const feeAlloc = allocate(f.otaHostFee, comps.map(([k, v]) => ({ key: k, weight: v })));
+  // The fee is spread over what the guest paid; a negative line (an Airbnb adjustment) carries none of it.
+  const feeAlloc = allocate(f.otaHostFee, comps.map(([k, v]) => ({ key: k, weight: v > 0n ? v : 0n })));
   const rows = comps.map(([component, g], i) => ({
     component,
     gross: g,
@@ -71,14 +72,15 @@ export function computeCustodialSplit(f: ReservationFacts, terms: AgreementTerms
   // "*" covers what the owner earns from the stay, not channel resolution adjustments (damage claims and the like).
   const basisRows = rows.filter((r) => (all ? !r.component.startsWith("ota_resolution") : terms.commission.basis.includes(r.component)) && r.beneficiary === "OWNER");
   const basisGross = basisRows.reduce((s, r) => s + r.gross, 0n);
-  const basisFee = terms.commission.netOfOtaFee ? basisRows.reduce((s, r) => s + r.otaFee, 0n) : 0n;
-  const base = basisGross - basisFee;
-  const commission = applyBps(base, terms.commission.rateBps);
-
   const feeBorneByOwner = (r: (typeof rows)[number]) =>
     terms.otaHostFeeBorneBy === "OWNER" ? r.otaFee
       : terms.otaHostFeeBorneBy === "MANAGER" ? 0n
         : r.beneficiary === "OWNER" ? r.otaFee : 0n;
+  const basisFee = !terms.commission.netOfOtaFee ? 0n
+    : terms.commission.feeOnBasis === "FULL" ? rows.reduce((s, r) => s + feeBorneByOwner(r), 0n)
+      : basisRows.reduce((s, r) => s + r.otaFee, 0n);
+  const base = basisGross - basisFee;
+  const commission = applyBps(base, terms.commission.rateBps);
 
   const ownerGross = rows.filter((r) => r.beneficiary === "OWNER").reduce((s, r) => s + r.gross, 0n);
   const ownerFee = rows.reduce((s, r) => s + feeBorneByOwner(r), 0n);
@@ -97,6 +99,7 @@ export function computeCustodialSplit(f: ReservationFacts, terms: AgreementTerms
         basisComponents: basisRows.map((r) => r.component),
         basisGross: basisGross.toString(),
         lessOtaFee: basisFee.toString(),
+        feeOnBasis: terms.commission.feeOnBasis,
         base: base.toString(),
         rateBps: terms.commission.rateBps,
         rounding: "half_even_once_per_reservation",

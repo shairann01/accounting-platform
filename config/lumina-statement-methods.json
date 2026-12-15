@@ -1,0 +1,56 @@
+{
+  "_source": "How each home's November 2026 owner statement works out commission, cleaning and the Airbnb host fee. The person chose to match each PDF on 2026-12-15. These replace the fee-sheet terms for these five homes.",
+  "_notes": {
+    "cleaning": "The guest cleaning fee goes to the owner; the actual cleaning cost is charged to the owner on the statement (Cleaning lines).",
+    "feeOnBasis FULL": "Commission base = fare less the whole Airbnb host fee the owner bears, not only the share on the fare.",
+    "lessChargeSections": "Statement lines in these sections also come off the commission base (224 2nd St: maintenance and supplies; Twilight Vines: cleaning, supplies and maintenance).",
+    "Summit Chalet": "The PDF says 20% of gross; the closest base that fits its numbers is fare plus pet fee less the whole host fee.",
+    "Lake Norman": "The PDF shows no pet fee and charges the whole host fee to the owner."
+  },
+  "homes": {
+    "224 2nd St": {
+      "versions": [{ "ratePct": 20 }],
+      "terms": {
+        "commission": { "basis": ["rent"], "netOfOtaFee": true, "feeOnBasis": "FULL", "lessChargeSections": ["CARE"] },
+        "componentBeneficiary": { "guest_management_fee": "MANAGER", "inspection_fee": "MANAGER", "inspection_management_fee": "MANAGER" },
+        "otaHostFeeBorneBy": "OWNER",
+        "cleaningCostPerStayMinor": 60000
+      }
+    },
+    "Moonstone St": {
+      "versions": [{ "ratePct": 20 }, { "ratePct": 25, "bookedFrom": "2026-03-01" }],
+      "terms": {
+        "commission": { "basis": ["rent"], "netOfOtaFee": true, "feeOnBasis": "FULL" },
+        "componentBeneficiary": { "guest_management_fee": "MANAGER", "inspection_fee": "MANAGER", "inspection_management_fee": "MANAGER" },
+        "otaHostFeeBorneBy": "FOLLOWS_COMPONENT",
+        "appliesBy": "BOOKED_DATE",
+        "cleaningCostPerStayMinor": 28928
+      }
+    },
+    "Summit Chalet": {
+      "versions": [{ "ratePct": 20 }],
+      "terms": {
+        "commission": { "basis": ["rent", "pet_fee"], "netOfOtaFee": true, "feeOnBasis": "FULL" },
+        "componentBeneficiary": { "guest_management_fee": "MANAGER", "inspection_fee": "MANAGER", "inspection_management_fee": "MANAGER" },
+        "otaHostFeeBorneBy": "OWNER"
+      }
+    },
+    "Lake Norman": {
+      "versions": [{ "ratePct": 20 }],
+      "terms": {
+        "commission": { "basis": ["rent"], "netOfOtaFee": true, "feeOnBasis": "FULL" },
+        "componentBeneficiary": { "guest_management_fee": "MANAGER", "inspection_fee": "MANAGER", "inspection_management_fee": "MANAGER", "pet_fee": "MANAGER" },
+        "otaHostFeeBorneBy": "OWNER",
+        "cleaningCostPerStayMinor": 45675
+      }
+    },
+    "Twilight Vines - New": {
+      "versions": [{ "ratePct": 18 }],
+      "terms": {
+        "commission": { "basis": ["rent", "cleaning_fee"], "netOfOtaFee": true, "feeOnBasis": "FULL", "lessChargeSections": ["CLEANING", "CARE"] },
+        "componentBeneficiary": { "guest_management_fee": "MANAGER", "inspection_fee": "MANAGER", "inspection_management_fee": "MANAGER" },
+        "otaHostFeeBorneBy": "FOLLOWS_COMPONENT"
+      }
+    }
+  }
+}

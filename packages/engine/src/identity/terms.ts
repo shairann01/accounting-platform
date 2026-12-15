@@ -26,7 +26,7 @@ export async function recordTerms(
   const existing = (await tx.query(
     "SELECT version, terms, valid_from::text AS vf FROM management_agreement_terms WHERE tenant_id=$1 AND agreement_id=$2 ORDER BY version",
     [tenantId, agreementId])).rows;
-  if (existing.some((e) => e.vf === a.validFrom && canonicalJson(e.terms) === canonicalJson(terms))) return false;
+  if (existing.some((e) => e.vf === a.validFrom && canonicalJson(parseTerms(e.terms)) === canonicalJson(terms))) return false;
   const actor = await userActor(tx, tenantId, a.userName);
   await tx.query(
     `INSERT INTO management_agreement_terms (tenant_id, id, agreement_id, version, terms, terms_schema_version, approved_by, approved_at, valid_from)
@@ -74,6 +74,36 @@ export async function applyCommissions(
     for (const s of settings) {
       const terms = termsFromPreset(s.type, Math.round(s.ratePct * 100), byBooked ? "BOOKED_DATE" : "CHECK_IN");
       const validFrom = s.bookedFrom && s.bookedFrom > p[0].since ? s.bookedFrom : p[0].since;
+      if (await recordTerms(tx, tenantId, { propertyId: p[0].id, terms, validFrom, userName })) added = true;
+    }
+    (added ? out.added : out.unchanged).push(name);
+  }
+  return out;
+}
+
+export interface StatementMethod {
+  versions: Array<{ ratePct: number; bookedFrom?: string }>;
+  /** Full terms except the rate, which comes per version. */
+  terms: Record<string, any>;
+}
+
+/**
+ * Records each home's statement method (config/lumina-statement-methods.json) as new terms versions on the same start
+ * dates as the versions they replace, so they win for every stay. Re-running adds nothing.
+ */
+export async function applyStatementMethods(
+  tx: Tx, tenantId: string, homes: Record<string, StatementMethod>, userName: string,
+): Promise<{ added: string[]; unchanged: string[]; unknown: string[] }> {
+  const out = { added: [] as string[], unchanged: [] as string[], unknown: [] as string[] };
+  for (const [name, m] of Object.entries(homes)) {
+    const p = (await tx.query(
+      `SELECT p.id, (SELECT min(valid_from)::text FROM management_agreement m WHERE m.tenant_id=p.tenant_id AND m.property_id=p.id) AS since
+         FROM property p WHERE p.tenant_id=$1 AND p.display_name=$2`, [tenantId, name])).rows;
+    if (p.length !== 1 || !p[0].since) { out.unknown.push(name); continue; }
+    let added = false;
+    for (const v of m.versions) {
+      const terms = parseTerms({ ...m.terms, commission: { ...m.terms.commission, rateBps: Math.round(v.ratePct * 100) } });
+      const validFrom = v.bookedFrom && v.bookedFrom > p[0].since ? v.bookedFrom : p[0].since;
       if (await recordTerms(tx, tenantId, { propertyId: p[0].id, terms, validFrom, userName })) added = true;
     }
     (added ? out.added : out.unchanged).push(name);

@@ -16,7 +16,20 @@ export const AgreementTermsV1 = z.object({
     basis: z.array(z.string()).min(1).default(["rent"]),
     /** Subtract the OTA host fee allocated to those components before applying the rate (R1). */
     netOfOtaFee: z.boolean().default(true),
+    /**
+     * Which part of the OTA host fee comes off the base when netOfOtaFee is on. ALLOCATED: only the share allocated to
+     * the basis components (R1). FULL: every part of the fee the owner bears, including the share on cleaning, the way
+     * Lumina's November 2026 owner statements work it ("net accommodation revenue" = fare less the whole host fee).
+     */
+    feeOnBasis: z.enum(["ALLOCATED", "FULL"]).default("ALLOCATED"),
+    /**
+     * Statement sections whose owner-paid lines also come off the commission base, e.g. ["CARE"] for "20% of net revenue
+     * less maintenance and supplies". Applied on the monthly statement as a commission reduction (rate × those lines).
+     */
+    lessChargeSections: z.array(z.enum(["CARE", "CLEANING", "CHARGE"])).default([]),
   }),
+  /** Actual cleaning cost charged to the owner per stay (owner stays included), when it is a flat amount. Suggested on the statement. */
+  cleaningCostPerStayMinor: z.number().int().positive().optional(),
   /** Who each guest-paid component belongs to. Components not listed belong to the owner. */
   componentBeneficiary: z.record(z.string(), ComponentBeneficiary).default({ cleaning_fee: "MANAGER" }),
   /**
