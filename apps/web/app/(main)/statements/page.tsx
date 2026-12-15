@@ -56,7 +56,8 @@ export default async function StatementsPage({ searchParams }: { searchParams: P
   const collected = sum(paid.map((s) => s.payout));
   const accommodation = sum(paid.map((s) => s.ownerGross));
   const channelFees = sum(paid.map((s) => s.channelFeeOwner));
-  const commission = sum(paid.map((s) => s.commission));
+  const adj = d.adjustment;
+  const commission = sum(paid.map((s) => s.commission)) - (adj?.reductionMinor ?? 0n);
   const taxes = sum(paid.map((s) => s.taxes));
   const cleaningFees = sum(paid.map((s) => s.luminaNet - s.commission));
   const nightsPaid = paid.reduce((n, s) => n + s.nights, 0);
@@ -154,7 +155,7 @@ export default async function StatementsPage({ searchParams }: { searchParams: P
               <tr><td>Payouts received by Lumina ({paid.length} {paid.length === 1 ? "stay" : "stays"})</td><td className="num">{usd(collected)}</td></tr>
               <tr className="sub"><td>Total collected</td><td className="num">{usd(collected)}</td></tr>
               <tr><td>Management commission{rate != null ? ` (${rate / 100}%)` : ""}</td><td className="num">{owe(commission)}</td></tr>
-              <tr><td>Cleaning and guest fees kept by Lumina</td><td className="num">{owe(cleaningFees)}</td></tr>
+              {cleaningFees ? <tr><td>{cleaning ? "Guest fees kept by Lumina" : "Cleaning and guest fees kept by Lumina"}</td><td className="num">{owe(cleaningFees)}</td></tr> : null}
               <tr><td>Occupancy taxes to remit</td><td className="num">{owe(taxes)}</td></tr>
               {cleaning ? <tr><td>Cleaning</td><td className="num">{owe(cleaning)}</td></tr> : null}
               <tr><td>Property care & supplies</td><td className="num">{owe(care)}</td></tr>
@@ -173,6 +174,8 @@ export default async function StatementsPage({ searchParams }: { searchParams: P
             </tbody></table>
           )}
           <div className="os-net"><span>Net owner distribution</span><b>{usd(distribution)}</b></div>
+          {adj && rate != null ? <p className="os-foot">Commission is {adj.rateBps / 100}% of {usd(adj.baseMinor - adj.chargesMinor > 0n ? adj.baseMinor - adj.chargesMinor : 0n)}: net revenue of {usd(adj.baseMinor)} less {adj.sections.map((x: string) => SECTION_LABEL[x]?.toLowerCase()).join(" and ")} of {usd(adj.chargesMinor)}.</p> : null}
+          {cleaning && !cleaningFees ? <p className="os-foot">The guest cleaning fees are part of the payouts; the cleaning line is the actual cost of cleaning the home this month.</p> : null}
           <p className="os-foot">{custodial
             ? `Guests' payments for ${m.label.split(" ")[0]} stays came into Lumina's owner trust account. Lumina's commission, the cleaning and guest fees, the occupancy taxes Lumina remits, and the costs of caring for the home come out first; the rest is your distribution.`
             : "The channel pays you directly. Lumina's commission and any charges are invoiced to you."}</p>
@@ -231,6 +234,13 @@ export default async function StatementsPage({ searchParams }: { searchParams: P
                 <div className="btn-row"><button className="btn-dark" type="submit">Add line</button>
                   <small className="muted">{beforeBooks ? "This month is before the books start, so lines stay on the statement only." : custodial ? "Lines the owner pays are billed to them in the books. Credits and held amounts stay on the statement." : "The owner is invoiced for lines they pay."}</small></div>
               </form>
+              {d.cleaningSuggestion ? <form action={addLineAction} className="btn-row" style={{ marginTop: 10 }}>
+                <input type="hidden" name="h" value={pick.id} /><input type="hidden" name="m" value={m.key} /><input type="hidden" name="section" value="CLEANING" />
+                <input type="hidden" name="label" value={`${d.cleaningSuggestion.count} ${d.cleaningSuggestion.count === 1 ? "cleaning" : "cleanings"} × ${usd(d.cleaningSuggestion.eachMinor)}`} />
+                <input type="hidden" name="amount" value={(Number(d.cleaningSuggestion.totalMinor) / 100).toFixed(2)} />
+                <button className="btn-light" type="submit">Add cleaning: {d.cleaningSuggestion.count} × {usd(d.cleaningSuggestion.eachMinor)} = {usd(d.cleaningSuggestion.totalMinor)}</button>
+                <small className="muted">This home is charged its actual cleaning cost per stay, owner stays included.</small>
+              </form> : null}
               {lines.length ? <table className="lt" style={{ marginTop: 12 }}><tbody>{lines.map((l) => (
                 <tr key={l.id}><td>{SECTION_LABEL[l.section]}</td><td>{l.label}</td><td className="num">{GETS.has(l.section) ? "+" : "−"}{usd(l.amount_minor)}</td>
                   <td className="soft">{l.charge_id ? "in the books" : "statement only"} · {l.created_by}</td>

@@ -15,6 +15,10 @@ export interface StayMoney {
   /** Guest security deposit billed inside the booking: held for the guest, never revenue, left out of every split. */
   deposit: bigint; ownerGross: bigint; channelFeeOwner: bigint; commission: bigint; ownerNet: bigint; luminaNet: bigint;
   rateBps: number | null;
+  /** What the commission rate was applied to, and the statement-level parts of this stay's terms. */
+  commissionBase: bigint;
+  lessChargeSections: string[];
+  cleaningCostPerStay: bigint | null;
   /** Why the split couldn't be worked out, in plain words (no terms, payout doesn't add up). */
   issue: string | null;
   owners: Array<{ partyId: string; name: string; shareBps: number; amount: bigint }>;
@@ -47,6 +51,7 @@ export async function stayMoney(
       reservationId: r.id, propertyId: r.property_id, home: r.display_name, photoUrl: r.photo_url, model: r.model,
       channel: r.channel, code: r.confirmation_code, checkIn: r.ci, checkOut: r.co, nights: r.nights ?? 0,
       payout, taxes, deposit, ownerGross: 0n, channelFeeOwner: 0n, commission: 0n, ownerNet: 0n, luminaNet: 0n, rateBps: null, issue: null, owners: [],
+      commissionBase: 0n, lessChargeSections: [], cleaningCostPerStay: null,
     };
     if (r.model === "ARBITRAGE") { out.push({ ...base, luminaNet: payout - taxes }); continue; }
     if (r.model === "EXCLUDED") continue;
@@ -67,6 +72,8 @@ export async function stayMoney(
       out.push({
         ...base, ownerGross: BigInt(ex.ownerNet.ownerGross), channelFeeOwner: BigInt(ex.ownerNet.lessOtaFee), commission: s.commission,
         ownerNet: s.ownerNet, luminaNet: s.managerNet, rateBps: t.terms.commission.rateBps,
+        commissionBase: BigInt(ex.commission.base), lessChargeSections: t.terms.commission.lessChargeSections,
+        cleaningCostPerStay: t.terms.cleaningCostPerStayMinor != null ? BigInt(t.terms.cleaningCostPerStayMinor) : null,
         owners: owners.map((o: any, i: number) => ({ partyId: o.owner_party_id, name: String(o.display_name).replace(/\s+/g, " "), shareBps: o.share_bps, amount: parts[i]!.amountMinor })),
       });
     } catch (e) {

@@ -8,12 +8,14 @@ import type pg from "pg";
 import { withTenant, type Tx } from "../db/pool.js";
 import { recordFinancialAccounts, identifyAirbnbListings } from "../airbnb/import.js";
 import { applyOperatingModels, checkPropertySetup } from "../identity/operating-model.js";
-import { applyCommissions } from "../identity/terms.js";
+import { applyCommissions, applyStatementMethods } from "../identity/terms.js";
+import { sha256 } from "../db/ids.js";
 import { setBooksStart, moveBooksStart } from "../golive/opening.js";
 import accounts from "../../../../config/lumina-financial-accounts.json" with { type: "json" };
 import models from "../../../../config/lumina-operating-models.json" with { type: "json" };
 import commissions from "../../../../config/lumina-commissions.json" with { type: "json" };
 import aliases from "../../../../config/lumina-listing-aliases.json" with { type: "json" };
+import methods from "../../../../config/lumina-statement-methods.json" with { type: "json" };
 
 /** Person, 2026-12-14: "we want to do trust accounting for december" (was 2027-01-01). */
 export const LUMINA_BOOKS_START = "2026-12-01";
@@ -45,5 +47,21 @@ export async function applyLuminaSetupOnce(db: pg.Pool, tenantId: string) {
     const setupProblems = await checkPropertySetup(tx, tenantId);
     await setBooksStart(tx, tenantId, le.id, LUMINA_BOOKS_START);
     return { modelsApplied: m.applied.length, modelsUnknown: m.unknown, commissionsAdded: c.added.length, commissionsUnknown: c.unknown, listingsLinked: listings.linked.length, setupProblems, booksStart: LUMINA_BOOKS_START };
+  });
+}
+
+/**
+ * Person, 2026-12-15 ("Yes, match each PDF"): each home with a November 2026 owner statement calculates the way that
+ * statement does. Applied once per version of config/lumina-statement-methods.json, after the homes are set up.
+ */
+export async function applyStatementMethodsOnce(db: pg.Pool, tenantId: string) {
+  const sha = sha256(JSON.stringify((methods as any).homes)).toString("hex");
+  return withTenant(db, tenantId, async (tx) => {
+    const le = (await tx.query("SELECT books_start FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [tenantId])).rows[0];
+    if (!le?.books_start) return { skipped: "waiting for setup" };
+    if ((await tx.query("SELECT 1 FROM seed_applied WHERE tenant_id=$1 AND name='statement-methods' AND sha256=$2", [tenantId, sha])).rows.length) return { skipped: "already applied" };
+    const r = await applyStatementMethods(tx, tenantId, (methods as any).homes, "Shariann Carlo (November statements)");
+    await tx.query("INSERT INTO seed_applied (tenant_id, name, sha256, result) VALUES ($1,'statement-methods',$2,$3) ON CONFLICT DO NOTHING", [tenantId, sha, JSON.stringify(r)]);
+    return r;
   });
 }

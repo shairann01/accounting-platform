@@ -365,11 +365,16 @@ export async function statementData(propertyId: string, key?: string | null) {
     const nextIds = next.length ? await stayMoney(tx, t, todayKey(), "2999-01-01", { propertyId }) : [];
     const { listCharges } = await import("@lumina/engine/expenses/charges");
     const charges = await listCharges(tx, t, { propertyId, from: m.from, to: m.to });
-    const { getStatement, statementSettings } = await import("@lumina/engine/reports/statements");
+    const { getStatement, statementSettings, commissionAdjustment } = await import("@lumina/engine/reports/statements");
     const draft = await getStatement(tx, t, propertyId, m.key);
+    const adjustment = commissionAdjustment(cur, draft.lines);
+    // Homes charged a flat actual cleaning cost per stay (owner stays included): offer it as one line until one exists.
+    const perStay = cur.find((s) => s.cleaningCostPerStay)?.cleaningCostPerStay ?? null;
+    const cleaningSuggestion = perStay && cur.length && !draft.lines.some((l: any) => l.section === "CLEANING")
+      ? { count: cur.length, eachMinor: perStay, totalMinor: perStay * BigInt(cur.length) } : null;
     const settings = await statementSettings(tx, t);
     const booksStart = (await tx.query("SELECT books_start::text AS d FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t])).rows[0]?.d as string | null;
-    return { p, m, prevM, cur, prev, months, owners, model, next, nextMoney: nextIds.filter((s) => s.checkIn >= todayKey()).slice(0, 3), ytd, daysInMonth: daysIn(m), charges, draft, settings, booksStart };
+    return { p, m, prevM, cur, prev, months, owners, model, next, nextMoney: nextIds.filter((s) => s.checkIn >= todayKey()).slice(0, 3), ytd, daysInMonth: daysIn(m), charges, draft, settings, booksStart, adjustment, cleaningSuggestion };
   });
 }
 
