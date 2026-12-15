@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { statementHomes, statementData, month, shiftMonth, todayKey } from "@/lib/ledger";
-import { addLineAction, removeLineAction, noteAction, finalAction, settingsAction } from "@/lib/statement-actions";
+import { addLineAction, removeLineAction, noteAction, finalAction, settingsAction, collectionAction } from "@/lib/statement-actions";
 import { usd, usd0 } from "@/lib/format";
 import { ActionNote, LedgerHeader, Panel, photoBg } from "@/components/ledger-ui";
 import { WaitingForGuesty, Empty } from "@/components/ui";
@@ -141,9 +141,9 @@ export default async function StatementsPage({ searchParams }: { searchParams: P
             <tbody>{cur.length === 0 ? <tr><td colSpan={6} className="muted">No stays this month.</td></tr> : cur.map((s) => (
               <tr key={s.reservationId}><td>{ownerStay(s) ? "Owner stay" : `${s.channel === "airbnb" ? "Airbnb" : s.channel === "vrbo" ? "Vrbo" : s.channel.charAt(0).toUpperCase() + s.channel.slice(1)}${s.code ? ` · ${s.code}` : ""}`}</td>
                 <td>{fmtDay(s.checkIn)}</td><td>{fmtDay(s.checkOut)}</td><td className="num">{s.nights}</td>
-                <td className="num">{ownerStay(s) ? "$0.00" : usd(s.ownerGross)}</td><td className="num">{s.issue ? <span className="pill warn">check</span> : usd(custodial ? s.payout : s.ownerNet)}</td></tr>))}</tbody>
+                <td className="num">{ownerStay(s) ? "$0.00" : usd(s.ownerGross)}</td><td className="num">{s.issue ? <span className="pill warn">check</span> : s.ownerCollected ? <span className="soft">Paid to owner</span> : usd(custodial ? s.payout : s.ownerNet)}</td></tr>))}</tbody>
           </table>
-          <p className="os-foot">Guest names are left off. Each booking is shown by its channel confirmation code.</p>
+          <p className="os-foot">Guest names are left off. Each booking is shown by its channel confirmation code.{cur.some((s) => s.ownerCollected) ? " \"Paid to owner\" stays were paid to you directly: they're shown for information and are not part of the money Lumina holds or the distribution." : ""}</p>
         </section>
       </div>
 
@@ -152,7 +152,7 @@ export default async function StatementsPage({ searchParams }: { searchParams: P
           <h3>Financial summary</h3>
           {custodial ? (
             <table className="os-t fin"><tbody>
-              <tr><td>Payouts received by Lumina ({paid.length} {paid.length === 1 ? "stay" : "stays"})</td><td className="num">{usd(collected)}</td></tr>
+              <tr><td>Payouts received by Lumina ({paid.filter((s) => !s.ownerCollected).length} {paid.filter((s) => !s.ownerCollected).length === 1 ? "stay" : "stays"})</td><td className="num">{usd(collected)}</td></tr>
               <tr className="sub"><td>Total collected</td><td className="num">{usd(collected)}</td></tr>
               <tr><td>Management commission{rate != null ? ` (${rate / 100}%)` : ""}</td><td className="num">{owe(commission)}</td></tr>
               {cleaningFees ? <tr><td>{cleaning ? "Guest fees kept by Lumina" : "Cleaning and guest fees kept by Lumina"}</td><td className="num">{owe(cleaningFees)}</td></tr> : null}
@@ -241,6 +241,13 @@ export default async function StatementsPage({ searchParams }: { searchParams: P
                 <button className="btn-light" type="submit">Add cleaning: {d.cleaningSuggestion.count} × {usd(d.cleaningSuggestion.eachMinor)} = {usd(d.cleaningSuggestion.totalMinor)}</button>
                 <small className="muted">This home is charged its actual cleaning cost per stay, owner stays included.</small>
               </form> : null}
+              {cur.filter((s) => !/^airbnb/i.test(s.channel) && !ownerStay(s)).map((s) => (
+                <form key={s.reservationId} action={collectionAction} className="btn-row" style={{ marginTop: 10 }}>
+                  <input type="hidden" name="h" value={pick.id} /><input type="hidden" name="m" value={m.key} /><input type="hidden" name="res" value={s.reservationId} />
+                  <input type="hidden" name="who" value={s.ownerCollected ? "LUMINA" : "OWNER"} />
+                  <small>{s.channel.charAt(0).toUpperCase() + s.channel.slice(1)} stay {fmtDay(s.checkIn)}–{fmtDay(s.checkOut)}: {s.ownerCollected ? "the guest paid the owner directly." : "the guest paid Lumina."}</small>
+                  <button className="btn-line" style={{ fontSize: 12, padding: "4px 10px" }} type="submit">{s.ownerCollected ? "Guest paid Lumina" : "Guest paid the owner"}</button>
+                </form>))}
               {lines.length ? <table className="lt" style={{ marginTop: 12 }}><tbody>{lines.map((l) => (
                 <tr key={l.id}><td>{SECTION_LABEL[l.section]}</td><td>{l.label}</td><td className="num">{GETS.has(l.section) ? "+" : "−"}{usd(l.amount_minor)}</td>
                   <td className="soft">{l.charge_id ? "in the books" : "statement only"} · {l.created_by}</td>

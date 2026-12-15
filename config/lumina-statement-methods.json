@@ -9,48 +9,140 @@
   },
   "homes": {
     "224 2nd St": {
-      "versions": [{ "ratePct": 20 }],
+      "versions": [
+        {
+          "ratePct": 20
+        }
+      ],
       "terms": {
-        "commission": { "basis": ["rent"], "netOfOtaFee": true, "feeOnBasis": "FULL", "lessChargeSections": ["CARE"] },
-        "componentBeneficiary": { "guest_management_fee": "MANAGER", "inspection_fee": "MANAGER", "inspection_management_fee": "MANAGER" },
+        "commission": {
+          "basis": [
+            "rent"
+          ],
+          "netOfOtaFee": true,
+          "feeOnBasis": "FULL",
+          "lessChargeSections": [
+            "CARE"
+          ]
+        },
+        "componentBeneficiary": {
+          "guest_management_fee": "MANAGER",
+          "inspection_fee": "MANAGER",
+          "inspection_management_fee": "MANAGER"
+        },
         "otaHostFeeBorneBy": "OWNER",
         "cleaningCostPerStayMinor": 60000
       }
     },
     "Moonstone St": {
-      "versions": [{ "ratePct": 20 }, { "ratePct": 25, "bookedFrom": "2026-03-01" }],
+      "versions": [
+        {
+          "ratePct": 20
+        },
+        {
+          "ratePct": 25,
+          "bookedFrom": "2026-03-01"
+        }
+      ],
       "terms": {
-        "commission": { "basis": ["rent"], "netOfOtaFee": true, "feeOnBasis": "FULL" },
-        "componentBeneficiary": { "guest_management_fee": "MANAGER", "inspection_fee": "MANAGER", "inspection_management_fee": "MANAGER" },
+        "commission": {
+          "basis": [
+            "rent"
+          ],
+          "netOfOtaFee": true,
+          "feeOnBasis": "FULL"
+        },
+        "componentBeneficiary": {
+          "guest_management_fee": "MANAGER",
+          "inspection_fee": "MANAGER",
+          "inspection_management_fee": "MANAGER"
+        },
         "otaHostFeeBorneBy": "FOLLOWS_COMPONENT",
         "appliesBy": "BOOKED_DATE",
         "cleaningCostPerStayMinor": 28928
       }
     },
     "Summit Chalet": {
-      "versions": [{ "ratePct": 20 }],
+      "versions": [
+        {
+          "ratePct": 20
+        }
+      ],
       "terms": {
-        "commission": { "basis": ["rent", "pet_fee"], "netOfOtaFee": true, "feeOnBasis": "FULL" },
-        "componentBeneficiary": { "guest_management_fee": "MANAGER", "inspection_fee": "MANAGER", "inspection_management_fee": "MANAGER" },
+        "commission": {
+          "basis": [
+            "rent",
+            "pet_fee"
+          ],
+          "netOfOtaFee": true,
+          "feeOnBasis": "FULL"
+        },
+        "componentBeneficiary": {
+          "guest_management_fee": "MANAGER",
+          "inspection_fee": "MANAGER",
+          "inspection_management_fee": "MANAGER"
+        },
         "otaHostFeeBorneBy": "OWNER"
       }
     },
     "Lake Norman": {
-      "versions": [{ "ratePct": 20 }],
+      "versions": [
+        {
+          "ratePct": 20
+        }
+      ],
       "terms": {
-        "commission": { "basis": ["rent"], "netOfOtaFee": true, "feeOnBasis": "FULL" },
-        "componentBeneficiary": { "guest_management_fee": "MANAGER", "inspection_fee": "MANAGER", "inspection_management_fee": "MANAGER", "pet_fee": "MANAGER" },
+        "commission": {
+          "basis": [
+            "rent"
+          ],
+          "netOfOtaFee": true,
+          "feeOnBasis": "FULL"
+        },
+        "componentBeneficiary": {
+          "guest_management_fee": "MANAGER",
+          "inspection_fee": "MANAGER",
+          "inspection_management_fee": "MANAGER",
+          "pet_fee": "MANAGER"
+        },
         "otaHostFeeBorneBy": "OWNER",
         "cleaningCostPerStayMinor": 45675
       }
     },
     "Twilight Vines - New": {
-      "versions": [{ "ratePct": 18 }],
+      "versions": [
+        {
+          "ratePct": 18
+        }
+      ],
       "terms": {
-        "commission": { "basis": ["rent", "cleaning_fee"], "netOfOtaFee": true, "feeOnBasis": "FULL", "lessChargeSections": ["CLEANING", "CARE"] },
-        "componentBeneficiary": { "guest_management_fee": "MANAGER", "inspection_fee": "MANAGER", "inspection_management_fee": "MANAGER" },
+        "commission": {
+          "basis": [
+            "rent",
+            "cleaning_fee"
+          ],
+          "netOfOtaFee": true,
+          "feeOnBasis": "FULL",
+          "lessChargeSections": [
+            "CLEANING",
+            "CARE"
+          ]
+        },
+        "componentBeneficiary": {
+          "guest_management_fee": "MANAGER",
+          "inspection_fee": "MANAGER",
+          "inspection_management_fee": "MANAGER"
+        },
         "otaHostFeeBorneBy": "FOLLOWS_COMPONENT"
       }
     }
-  }
+  },
+  "paidToOwnerDirectly": [
+    {
+      "home": "Lake Norman",
+      "checkIn": "2026-11-05",
+      "channel": "direct",
+      "note": "Real stay; the guest paid the owner, not Lumina (person, 2026-12-15)."
+    }
+  ]
 }

@@ -134,8 +134,14 @@ export async function postTrustFromBank(tx: Tx, tenantId: string, legalEntityId:
   }
 
   // Non-Airbnb stays at managed homes: credited on check-in against suspense (their cash comes in Stripe batches).
-  const direct = (await stayMoney(tx, tenantId, start, "2100-01-01"))
-    .filter((s) => s.model === "CUSTODIAL" && !/^airbnb/i.test(s.channel) && s.checkIn >= start && s.checkIn <= today);
+  const allDirect = (await stayMoney(tx, tenantId, start, "2100-01-01"));
+  // A stay later marked as paid to the owner directly takes back anything credited for it.
+  for (const s of allDirect.filter((x) => x.ownerCollected && x.checkIn >= start)) {
+    await post(`trust-stay:${s.reservationId}`, s.checkIn < today ? s.checkIn : today, "reservation", s.reservationId, { stay: s.reservationId, paidToOwner: true },
+      `${s.home} ${s.channel} stay paid to the owner directly`, []);
+  }
+  const direct = allDirect
+    .filter((s) => s.model === "CUSTODIAL" && !s.ownerCollected && !/^airbnb/i.test(s.channel) && s.checkIn >= start && s.checkIn <= today);
   for (const s of direct) {
     stats.stays++;
     const credits = stayCredits(s, s.payout + s.deposit);
