@@ -49,7 +49,8 @@ export async function ensureVendor(tx: Tx, tenantId: string, name: string, by: s
   if (!clean) throw new Error("Add the vendor's name.");
   const key = vendorKey(clean);
   await tx.query(`INSERT INTO vendor (tenant_id, name, name_key, created_by) VALUES ($1,$2,$3,$4) ON CONFLICT (tenant_id, name_key) DO NOTHING`, [tenantId, clean, key, by]);
-  return (await tx.query(`SELECT id FROM vendor WHERE tenant_id=$1 AND name_key=$2`, [tenantId, key])).rows[0].id;
+  const v = (await tx.query(`SELECT id, merged_into FROM vendor WHERE tenant_id=$1 AND name_key=$2`, [tenantId, key])).rows[0];
+  return v.merged_into ?? v.id; // a name merged into another vendor keeps pointing there
 }
 
 type Rule = { id: string; match_text: string; vendor_id: string | null; category: string | null; property_id: string | null; owner_billable: boolean | null; card_last4: string | null };

@@ -26,6 +26,12 @@ export default async function ExpensePage({ params, searchParams }: { params: Pr
     <LedgerHeader eyebrow={<><Link href="/expenses">Expenses</Link> · {STATUS[e.status]}</>} title={`${e.vendor ?? e.merchant} · ${usd(e.amount_minor)}`}
       sub={<>{shortDay(e.spent_on)} · {PAID_FROM_LABEL[e.paid_from as keyof typeof PAID_FROM_LABEL]}{e.card_last4 ? ` ending ${e.card_last4}` : ""}{e.paid_for ? ` (${e.paid_for})` : ""}{e.bill_no ? ` · bill ${e.bill_no}` : ""}{e.due_on ? ` · due ${shortDay(e.due_on)}` : ""} · added by {e.created_by}{e.approved_by ? ` · approved by ${e.approved_by}` : ""}{e.voided_by ? ` · voided by ${e.voided_by}` : ""}</>} />
     <ActionNote msg={sp.msg} />
+    {d.suggestion && !locked ? <div className="notice ok" style={{ marginBottom: 16, display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
+      <span>{d.suggestion.agree} of the last {d.suggestion.of} purchases from here were <b>{categoryLabel(d.suggestion.category)}</b>{d.suggestion.home ? <> for <b>{d.suggestion.home}</b></> : " for Lumina"}{d.suggestion.ownerBillable ? ", billed to the owner" : ""}.</span>
+      <form action={codeExpenseAction} className="sel-row"><input type="hidden" name="expense" value={e.id} /><input type="hidden" name="vendor" value={e.vendor ?? suggestVendorName(e.merchant)} />
+        <input type="hidden" name="category" value={d.suggestion.category} /><input type="hidden" name="paid" value={e.paid_from} /><input type="hidden" name="paidfor" value={e.paid_for ?? ""} /><input type="hidden" name="amt1" value={(Number(e.amount_minor) / 100).toFixed(2)} />
+        <input type="hidden" name="home1" value={d.suggestion.propertyId ?? ""} />{d.suggestion.ownerBillable ? <input type="hidden" name="bill1" value="on" /> : null}
+        <button className="btn-dark" type="submit">Use this</button></form></div> : null}
     {dup && !locked ? <div className="notice warn" style={{ marginBottom: 16 }}>This looks like <Link href={`/expenses/${dup.id}`}>{dup.merchant} on {shortDay(dup.d)} for {usd(dup.amount_minor)}</Link>, which is already here. If it&apos;s the same purchase, void this one.</div> : null}
 
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.6fr) minmax(300px,1fr)", gap: 18, alignItems: "start" }}>

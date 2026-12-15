@@ -138,15 +138,15 @@ export async function postCharge(tx: Tx, tenantId: string, legalEntityId: string
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
-async function chargeDate(tx: Tx, tenantId: string, legalEntityId: string, wanted?: string | null): Promise<string> {
+export async function chargeDate(tx: Tx, tenantId: string, legalEntityId: string, wanted?: string | null): Promise<string> {
   const start = await booksStart(tx, tenantId, legalEntityId);
   if (!start) throw new Error("The books haven't started yet, so nothing can be billed to an owner. Set Starting balances first.");
   const d = wanted && /^\d{4}-\d{2}-\d{2}$/.test(wanted) ? wanted : today();
   return d < start ? start : d;
 }
 
-async function insertCharge(tx: Tx, tenantId: string, legalEntityId: string, c: { propertyId: string; on: string; description: string; cost: bigint; markupBps: number; labor: bigint;
-  sourceType: "EXPENSE_SPLIT" | "WORK_ORDER" | "MANUAL"; sourceId: string | null; sourceLine: number | null }, by: string): Promise<string | null> {
+export async function insertCharge(tx: Tx, tenantId: string, legalEntityId: string, c: { propertyId: string; on: string; description: string; cost: bigint; markupBps: number; labor: bigint;
+  sourceType: "EXPENSE_SPLIT" | "WORK_ORDER" | "MANUAL" | "INVENTORY"; sourceId: string | null; sourceLine: number | null }, by: string): Promise<string | null> {
   const why = await whyNotBillable(tx, tenantId, c.propertyId, c.on);
   if (why) throw new Error(why);
   const markup = applyBps(c.cost, c.markupBps);

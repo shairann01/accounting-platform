@@ -23,6 +23,7 @@ export default async function MainLayout({ children }: { children: ReactNode }) 
           <span className="wm-name">Lumina</span><span className="wm-bar" aria-hidden="true" /><span className="wm-sub">LEDGER</span>
         </Link>
 
+        <form action="/search" className="rail-search" role="search"><input name="q" placeholder="Search…" aria-label="Search everything" /></form>
         <div className="nav-label">Run the month</div>
         <NavItem href="/" icon={<Icon.today />} label="Today" />
         <NavItem href="/reconcile" icon={<Icon.reconcile />} label="Reconcile" count={c.inbox} hot={c.inbox > 0} also={["/problems"]} />
@@ -38,8 +39,10 @@ export default async function MainLayout({ children }: { children: ReactNode }) 
         <NavItem href="/reimbursements" icon={<Icon.payouts />} label="Reimbursements" />
         <NavItem href="/cleaning" icon={<Icon.homes />} label="Cleaner pay" />
         <NavItem href="/work-orders" icon={<Icon.wrench />} label="Work orders" />
+        <NavItem href="/inventory" icon={<Icon.deposits />} label="Inventory" />
         <NavItem href="/cohost-invoices" icon={<Icon.reports />} label="Co-host invoices" />
         <NavItem href="/owner-check" icon={<Icon.scale />} label="Owner billing check" />
+        <NavItem href="/vendors" icon={<Icon.owner />} label="Vendors" />
         <div className="nav-gap" />
 
         <div className="nav-label">Books</div>

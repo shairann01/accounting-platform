@@ -3,6 +3,7 @@ import { inTenant, maybeTenantId } from "./db";
 import { listExpenses, getExpense, listExpenseRules, CATEGORIES, PAID_FROM_LABEL, categoryLabel } from "@lumina/engine/expenses/expenses";
 import { listCharges, listWorkOrders, workOrderDetail, listMarkups } from "@lumina/engine/expenses/charges";
 import { ownerBillingCheck } from "@lumina/engine/expenses/billing-check";
+import { suggestCoding } from "@lumina/engine/expenses/suggest";
 
 export { CATEGORIES, PAID_FROM_LABEL, categoryLabel };
 
@@ -32,7 +33,8 @@ export async function expensePage(id: string) {
     const homes = await homesForPickers(tx, t);
     const wos = (await listWorkOrders(tx, t)).filter((w: any) => !w.voided_at && !w.charge_id);
     const dup = e.duplicate_of ? (await tx.query("SELECT id, merchant, spent_on::text AS d, amount_minor FROM expense WHERE tenant_id=$1 AND id=$2", [t, e.duplicate_of])).rows[0] : null;
-    return { e, homes, wos, dup };
+    const suggestion = e.status === "NEEDS_CODING" ? await suggestCoding(tx, t, id) : null;
+    return { e, homes, wos, dup, suggestion };
   });
 }
 
