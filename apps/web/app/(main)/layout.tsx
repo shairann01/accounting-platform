@@ -6,6 +6,7 @@ import { NavItem } from "./nav";
 import { redirect } from "next/navigation";
 import { me } from "@/lib/me";
 import { spendCounts } from "@/lib/spend";
+import { payablesCounts } from "@/lib/payables";
 import { initials } from "@/components/ui";
 
 export default async function MainLayout({ children }: { children: ReactNode }) {
@@ -13,6 +14,7 @@ export default async function MainLayout({ children }: { children: ReactNode }) 
   if (!m) redirect("/login?expired=1");
   const c = await shellCounts();
   const sc = await spendCounts();
+  const pc = await payablesCounts();
   const shown = m.kind === "user" ? m.name : "Shared sign-in";
   return (
     <div className="shell">
@@ -27,10 +29,17 @@ export default async function MainLayout({ children }: { children: ReactNode }) 
         <NavItem href="/payouts" icon={<Icon.payouts />} label="Payouts" />
         <NavItem href="/statements" icon={<Icon.statements />} label="Statements" />
         <NavItem href="/deposits" icon={<Icon.deposits />} label="Deposits" />
-        <NavItem href="/expenses" icon={<Icon.receipt />} label="Expenses" count={sc.toDo} also={["/charges"]} />
-        <NavItem href="/work-orders" icon={<Icon.wrench />} label="Work orders" />
-        <NavItem href="/owner-check" icon={<Icon.scale />} label="Owner billing check" />
         <NavItem href="/owners" icon={<Icon.owner />} label="Owners" />
+        <div className="nav-gap" />
+
+        <div className="nav-label">Spending</div>
+        <NavItem href="/expenses" icon={<Icon.receipt />} label="Expenses" count={sc.toDo} also={["/charges"]} />
+        <NavItem href="/bills" icon={<Icon.statements />} label="Bills" count={pc.bills} hot={pc.bills > 0} />
+        <NavItem href="/reimbursements" icon={<Icon.payouts />} label="Reimbursements" />
+        <NavItem href="/cleaning" icon={<Icon.homes />} label="Cleaner pay" />
+        <NavItem href="/work-orders" icon={<Icon.wrench />} label="Work orders" />
+        <NavItem href="/cohost-invoices" icon={<Icon.reports />} label="Co-host invoices" />
+        <NavItem href="/owner-check" icon={<Icon.scale />} label="Owner billing check" />
         <div className="nav-gap" />
 
         <div className="nav-label">Books</div>
