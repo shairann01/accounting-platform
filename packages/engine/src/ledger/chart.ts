@@ -54,6 +54,7 @@ export const OPERATING_ACCOUNTS: AccountDef[] = [
   { code: "O4100", name: "Rental Revenue (arbitrage)", type: "REVENUE", requiresDims: ["property"] },
   { code: "O4110", name: "Cleaning Fee Revenue (arbitrage)", type: "REVENUE", requiresDims: ["property"] },
   { code: "O4200", name: "Expense Markup Revenue", type: "REVENUE" },
+  { code: "O4210", name: "Maintenance Labor Revenue", type: "REVENUE" },
   { code: "O4300", name: "Owner Onboarding Fee Revenue", type: "REVENUE" },
   { code: "O6010", name: "OTA Host Fees", type: "EXPENSE" },
   { code: "O6020", name: "Payment Processing Fees", type: "EXPENSE" },

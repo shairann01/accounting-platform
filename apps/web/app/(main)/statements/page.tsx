@@ -31,7 +31,8 @@ export default async function StatementsPage({ searchParams }: { searchParams: P
   const d = await statementData(pick.id, sp.m);
   if (!d) return (<>{head()}<Empty title="Home not found" /></>);
   const { p, m, cur, prev, months, owners, model, next, nextMoney, ytd } = d;
-  const payout = sum(cur.map((s) => s.ownerNet));
+  const charged = sum(d.charges.map((c: any) => BigInt(c.total_minor)));
+  const payout = sum(cur.map((s) => s.ownerNet)) - (model === "CUSTODIAL" ? charged : 0n);
   const gross = sum(cur.map((s) => s.ownerGross));
   const fees = sum(cur.map((s) => s.channelFeeOwner));
   const comm = sum(cur.map((s) => s.commission));
@@ -68,7 +69,10 @@ export default async function StatementsPage({ searchParams }: { searchParams: P
               <div className="kv"><span>Rental income · {cur.length} {cur.length === 1 ? "stay" : "stays"}, {nights} nights</span><span className="num">{usd(gross)}</span></div>
               <div className="kv"><span>Airbnb and Vrbo fees</span><span className="num">{usd(-fees)}</span></div>
               <div className="kv"><span>Lumina management{rate != null ? ` ${rate / 100}%` : ""}</span><span className="num">{usd(-comm)}</span></div>
-              <div className="kv"><span className="muted">Cleaning and repairs</span><span className="num muted">From Ramp, coming</span></div>
+              {d.charges.length ? d.charges.map((c: any) => (
+                <div key={c.id} className="kv"><span>{c.description}{BigInt(c.markup_minor) ? <span className="muted"> · incl. {usd(c.markup_minor)} markup</span> : null}{c.source_type === "EXPENSE_SPLIT" ? <> · <a href={`/expenses/${c.source_id}`}>receipt</a></> : null}</span><span className="num">{usd(-BigInt(c.total_minor))}</span></div>
+              )) : <div className="kv"><span className="muted">Repairs, supplies and services</span><span className="num muted">None this month</span></div>}
+              {!custodial && charged ? <div className="kv"><span className="muted">Charges above are billed to you separately (the channel pays you directly)</span><span /></div> : null}
               <div className="kv total"><span>Paid to you</span><span className="num">{usd(payout)}</span></div>
             </div>
             {cur.length ? (
@@ -86,7 +90,7 @@ export default async function StatementsPage({ searchParams }: { searchParams: P
               <div><small>Avg nightly</small><b>{nights ? usd0(gross / BigInt(nights)) : "–"}</b></div>
               <div><small>Year to date</small><b>{usdK(ytd)}</b></div>
             </div>
-            <p className="ghost-note">Every line links back to its booking. Receipts and Breezeway photos join when expenses are connected.</p>
+            <p className="ghost-note">Every line links back to its booking or its receipt.</p>
           </div>
         </div>
       </section>

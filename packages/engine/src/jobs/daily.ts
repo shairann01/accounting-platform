@@ -11,6 +11,7 @@ import { dbTokenStore } from "../guesty/token-store-db.js";
 import { PlaidClient, plaidConfigFromEnv } from "../plaid/client.js";
 import { syncPlaidItem } from "../plaid/sync.js";
 import { withTenant } from "../db/pool.js";
+import { ownerBillingCheck } from "../expenses/billing-check.js";
 import { applyLuminaSetupOnce, moveLuminaBooksStartOnce } from "./lumina-setup.js";
 import { postTrustFromBank } from "../ledger/trust-month.js";
 import { applySeedFilesOnce } from "./seed-files.js";
@@ -54,6 +55,14 @@ export async function runDailyJob(db: pg.Pool, now = new Date(), opts: { guestyL
   await step("trust books", () => withTenant(db, t.tenantId, async (tx) => {
     const le = (await tx.query("SELECT id FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t.tenantId])).rows[0].id;
     return postTrustFromBank(tx, t.tenantId, le, { today: now.toISOString().slice(0, 10) });
+  }));
+  await step("owner billing check", () => withTenant(db, t.tenantId, async (tx) => {
+    const d = now.toISOString().slice(0, 10);
+    const thisMonth = `${d.slice(0, 7)}-01`;
+    const prev = new Date(`${thisMonth}T12:00:00Z`); prev.setUTCMonth(prev.getUTCMonth() - 1);
+    const next = new Date(`${thisMonth}T12:00:00Z`); next.setUTCMonth(next.getUTCMonth() + 1);
+    const r = await ownerBillingCheck(tx, t.tenantId, prev.toISOString().slice(0, 10), next.toISOString().slice(0, 10), d);
+    return { needsALook: r.open.length, markedOk: r.okayed.length };
   }));
   return results;
 }

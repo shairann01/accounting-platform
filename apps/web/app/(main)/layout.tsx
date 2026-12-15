@@ -5,12 +5,14 @@ import { Icon } from "@/components/icons";
 import { NavItem } from "./nav";
 import { redirect } from "next/navigation";
 import { me } from "@/lib/me";
+import { spendCounts } from "@/lib/spend";
 import { initials } from "@/components/ui";
 
 export default async function MainLayout({ children }: { children: ReactNode }) {
   const m = await me();
   if (!m) redirect("/login?expired=1");
   const c = await shellCounts();
+  const sc = await spendCounts();
   const shown = m.kind === "user" ? m.name : "Shared sign-in";
   return (
     <div className="shell">
@@ -25,6 +27,9 @@ export default async function MainLayout({ children }: { children: ReactNode }) 
         <NavItem href="/payouts" icon={<Icon.payouts />} label="Payouts" />
         <NavItem href="/statements" icon={<Icon.statements />} label="Statements" />
         <NavItem href="/deposits" icon={<Icon.deposits />} label="Deposits" />
+        <NavItem href="/expenses" icon={<Icon.receipt />} label="Expenses" count={sc.toDo} also={["/charges"]} />
+        <NavItem href="/work-orders" icon={<Icon.wrench />} label="Work orders" />
+        <NavItem href="/owner-check" icon={<Icon.scale />} label="Owner billing check" />
         <NavItem href="/owners" icon={<Icon.owner />} label="Owners" />
         <div className="nav-gap" />
 

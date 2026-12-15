@@ -213,6 +213,8 @@ export async function reconcileData(payoutId?: string | null) {
 export interface OwnerRun {
   partyId: string; name: string; homes: Array<{ id: string; name: string; photoUrl: string | null }>;
   amount: bigint; stays: number; issues: string[];
+  /** Owner charges this month (repairs, supplies, work orders), already taken off amount. */
+  charges?: bigint;
   /** Owner's money per home this month, for the reserve. */
   byHome?: Map<string, { amount: bigint; shareBps: number }>;
   reserve?: bigint; send?: bigint; hold?: string | null;
@@ -249,6 +251,28 @@ export async function payoutRun(key?: string | null) {
         const r: OwnerRun = map.get(o.owner_party_id) ?? { partyId: o.owner_party_id, name: String(o.display_name).replace(/\s+/g, " "), homes: [], amount: 0n, stays: 0, issues: [] };
         if (!r.homes.some((h) => h.id === s.propertyId)) r.homes.push({ id: s.propertyId, name: s.home, photoUrl: s.photoUrl });
         if (!r.issues.includes(s.issue!)) r.issues.push(s.issue!);
+        map.set(o.owner_party_id, r);
+      }
+    }
+    // Owner charges this month (repairs, supplies, work orders) come off each owner's payout by their share.
+    const { allocate } = await import("@lumina/engine/money/money");
+    for (const c of (await tx.query(
+      `SELECT c.property_id, (c.cost_minor + c.markup_minor + c.labor_minor) AS total, c.charge_on::text AS d FROM owner_charge c
+        WHERE c.tenant_id=$1 AND c.voided_at IS NULL AND c.charge_on >= $2 AND c.charge_on < $3
+          AND (SELECT operating_model FROM management_agreement m WHERE m.tenant_id=c.tenant_id AND m.property_id=c.property_id AND m.valid_from <= c.charge_on AND (m.valid_to IS NULL OR m.valid_to > c.charge_on)) = 'CUSTODIAL'`,
+      [t, m.from, m.to])).rows) {
+      const owners = (await tx.query(
+        `SELECT o.owner_party_id, o.share_bps, pa.display_name FROM ownership o JOIN party pa ON pa.tenant_id=o.tenant_id AND pa.id=o.owner_party_id
+          WHERE o.tenant_id=$1 AND o.property_id=$2 AND o.valid_from <= $3 AND (o.valid_to IS NULL OR o.valid_to > $3) ORDER BY o.owner_party_id`, [t, c.property_id, c.d])).rows;
+      if (!owners.length) continue;
+      const parts = allocate(BigInt(c.total), owners.map((o) => ({ key: o.owner_party_id as string, weight: BigInt(o.share_bps) })));
+      for (const [i, o] of owners.entries()) {
+        const r: OwnerRun = map.get(o.owner_party_id) ?? { partyId: o.owner_party_id, name: String(o.display_name).replace(/\s+/g, " "), homes: [], amount: 0n, stays: 0, issues: [] };
+        const amt = parts[i]!.amountMinor;
+        r.amount -= amt; r.charges = (r.charges ?? 0n) + amt;
+        r.byHome ??= new Map();
+        const bh = r.byHome.get(c.property_id) ?? { amount: 0n, shareBps: o.share_bps };
+        bh.amount -= amt; r.byHome.set(c.property_id, bh);
         map.set(o.owner_party_id, r);
       }
     }
@@ -338,7 +362,9 @@ export async function statementData(propertyId: string, key?: string | null) {
         WHERE r.tenant_id=$1 AND r.property_id=$2 AND r.status='confirmed' AND r.check_in >= current_date ORDER BY r.check_in LIMIT 3`, [t, propertyId])).rows;
     const ytd = sum(all.filter((s) => s.checkOut >= yearStart && s.checkOut < m.to).map((s) => s.ownerNet));
     const nextIds = next.length ? await stayMoney(tx, t, todayKey(), "2999-01-01", { propertyId }) : [];
-    return { p, m, prevM, cur, prev, months, owners, model, next, nextMoney: nextIds.filter((s) => s.checkIn >= todayKey()).slice(0, 3), ytd, daysInMonth: daysIn(m) };
+    const { listCharges } = await import("@lumina/engine/expenses/charges");
+    const charges = await listCharges(tx, t, { propertyId, from: m.from, to: m.to });
+    return { p, m, prevM, cur, prev, months, owners, model, next, nextMoney: nextIds.filter((s) => s.checkIn >= todayKey()).slice(0, 3), ytd, daysInMonth: daysIn(m), charges };
   });
 }
 

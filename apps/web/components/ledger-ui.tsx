@@ -36,7 +36,7 @@ export function Panel({ title, right, children, className = "", id }: { title: R
   );
 }
 
-export function LedgerHeader({ eyebrow, title, sub, right }: { eyebrow: string; title: ReactNode; sub?: ReactNode; right?: ReactNode }) {
+export function LedgerHeader({ eyebrow, title, sub, right }: { eyebrow: ReactNode; title: ReactNode; sub?: ReactNode; right?: ReactNode }) {
   return (
     <div className="lh">
       <div><div className="eyebrow gold">{eyebrow}</div><h1>{title}</h1>{sub ? <p>{sub}</p> : null}</div>
