@@ -15,41 +15,52 @@ function BankRuleForm({ d, r }: { d: any; r?: any }) {
   return (
     <form action={saveBankRuleAction} className="rule-form">
       {r ? <input type="hidden" name="id" value={r.id} /> : null}
-      <div className="rf-row"><label>Name (optional)<input name="name" defaultValue={r?.name ?? ""} placeholder="e.g. Pool service, shared" /></label></div>
-      <div className="rf-h">When a trust bank line…</div>
-      <div className="rf-row">
-        <label>Description<select name="mode" defaultValue={r?.match_mode ?? "CONTAINS"}>{d.modes.map((m: any) => <option key={m.key} value={m.key}>{m.label}</option>)}</select></label>
-        <label style={{ flex: 2 }}>Text<input name="match" required minLength={3} defaultValue={r?.match_mode === "LIKE" ? r?.example : r?.match_text ?? ""} placeholder="e.g. BLUE WAVE POOLS" /></label>
-      </div>
-      <div className="rf-row">
-        <label>Amount from $<input name="min" inputMode="decimal" defaultValue={dollars(r?.amount_min_minor)} placeholder="any" /></label>
-        <label>to $<input name="max" inputMode="decimal" defaultValue={dollars(r?.amount_max_minor)} placeholder="any" /></label>
-        <label style={{ flex: 2 }}>Account<select name="account" defaultValue={r?.financial_account_id ?? ""}><option value="">Any trust account</option>{d.accounts.filter((a: any) => a.purpose === "TRUST").map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
-      </div>
-      <div className="rf-h">…then it is</div>
-      <div className="rf-row">
-        <label style={{ flex: 2 }}>What it was<select name="treatment" defaultValue={r?.treatment ?? "HOME_EXPENSE"}>
-          <optgroup label="Money out">{d.choices.filter((c: any) => c.dir === "OUT").map((c: any) => <option key={c.key} value={c.key}>{c.label}</option>)}</optgroup>
-          <optgroup label="Money in">{d.choices.filter((c: any) => c.dir === "IN").map((c: any) => <option key={c.key} value={c.key}>{c.label}</option>)}</optgroup>
-        </select></label>
-        <label>Owner (for owner payments)<select name="party" defaultValue={r?.party_id ?? ""}><option value="">–</option>{d.owners.map((o: any) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
-        <label>Home<select name="property" defaultValue={r?.property_id ?? ""}><option value="">–</option>{d.homes.map((h: any) => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
-      </div>
-      <details className="rf-split" open={splits.length > 0}>
-        <summary>Split a shared bill across homes (by percent)</summary>
-        {[0, 1, 2, 3].map((i) => (
-          <div className="rf-row" key={i}>
-            <label style={{ flex: 2 }}>Home {i + 1}<select name={`home${i + 1}`} defaultValue={splits[i]?.propertyId ?? ""}><option value="">–</option>{d.homes.map((h: any) => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
-            <label>%<input name={`pct${i + 1}`} inputMode="decimal" defaultValue={splits[i]?.bps != null ? String(splits[i].bps / 100) : ""} placeholder="50" /></label>
-          </div>))}
-        <small className="muted">Leave the Home box above empty when you split. Shares must add up to 100%; each home&apos;s share is charged to its owners by their ownership.</small>
-      </details>
-      <div className="rf-row">
-        <label style={{ flex: 3 }}>Note<input name="note" defaultValue={r?.note ?? ""} placeholder="Why this rule exists (optional)" /></label>
-        <label>Order<input name="priority" type="number" min={1} max={999} defaultValue={r?.priority ?? 100} title="Lower numbers are checked first" /></label>
-      </div>
+      <section className="rf-step">
+        <div className="rf-h"><span>1</span>When a trust bank line…</div>
+        <div className="rf-sentence">
+          <label className="rf-mode">its description<select name="mode" defaultValue={r?.match_mode ?? "CONTAINS"}>{d.modes.map((m: any) => <option key={m.key} value={m.key}>{m.label}</option>)}</select></label>
+          <label className="rf-grow">this text<input name="match" required minLength={3} defaultValue={r?.match_mode === "LIKE" ? r?.example : r?.match_text ?? ""} placeholder="e.g. BLUE WAVE POOLS" /></label>
+        </div>
+        <div className="rf-sentence">
+          <label className="rf-money">and the amount is from $<input name="min" inputMode="decimal" defaultValue={dollars(r?.amount_min_minor)} placeholder="any amount" /></label>
+          <label className="rf-money">up to $<input name="max" inputMode="decimal" defaultValue={dollars(r?.amount_max_minor)} placeholder="any amount" /></label>
+          <label className="rf-grow">on this account<select name="account" defaultValue={r?.financial_account_id ?? ""}><option value="">Any trust account</option>{d.accounts.filter((a: any) => a.purpose === "TRUST").map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+        </div>
+        <p className="rf-hint">Leave the amounts empty to match any amount.</p>
+      </section>
+      <section className="rf-step">
+        <div className="rf-h"><span>2</span>…then it is</div>
+        <div className="rf-sentence">
+          <label className="rf-grow">what the money was<select name="treatment" defaultValue={r?.treatment ?? "HOME_EXPENSE"}>
+            <optgroup label="Money out">{d.choices.filter((c: any) => c.dir === "OUT").map((c: any) => <option key={c.key} value={c.key}>{c.label}</option>)}</optgroup>
+            <optgroup label="Money in">{d.choices.filter((c: any) => c.dir === "IN").map((c: any) => <option key={c.key} value={c.key}>{c.label}</option>)}</optgroup>
+          </select></label>
+        </div>
+        <div className="rf-sentence">
+          <label className="rf-grow">for this home<select name="property" defaultValue={r?.property_id ?? ""}><option value="">No home (or split below)</option>{d.homes.map((h: any) => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
+          <label className="rf-grow">for this owner (owner payments only)<select name="party" defaultValue={r?.party_id ?? ""}><option value="">No owner</option>{d.owners.map((o: any) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
+        </div>
+        <details className="rf-split" open={splits.length > 0}>
+          <summary>Split a shared bill across homes (by percent)</summary>
+          {[0, 1, 2, 3].map((i) => (
+            <div className="rf-sentence" key={i}>
+              <label className="rf-grow">Home {i + 1}<select name={`home${i + 1}`} defaultValue={splits[i]?.propertyId ?? ""}><option value="">–</option>{d.homes.map((h: any) => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
+              <label className="rf-money">share %<input name={`pct${i + 1}`} inputMode="decimal" defaultValue={splits[i]?.bps != null ? String(splits[i].bps / 100) : ""} placeholder="50" /></label>
+            </div>))}
+          <p className="rf-hint">Leave &quot;for this home&quot; empty when you split. Shares must add up to 100%; each home&apos;s share is charged to its owners by their ownership.</p>
+        </details>
+      </section>
+      <section className="rf-step">
+        <div className="rf-h"><span>3</span>Name and notes (optional)</div>
+        <div className="rf-sentence">
+          <label className="rf-grow">Name<input name="name" defaultValue={r?.name ?? ""} placeholder="e.g. Pool service, shared" /></label>
+          <label className="rf-grow">Note<input name="note" defaultValue={r?.note ?? ""} placeholder="Why this rule exists" /></label>
+          <label className="rf-money">Order<input name="priority" type="number" min={1} max={999} defaultValue={r?.priority ?? 100} title="Lower numbers are checked first" /></label>
+        </div>
+        <p className="rf-hint">Order: when two rules fit the same line, the lower number wins.</p>
+      </section>
       <div className="btn-row"><button className="btn-dark" type="submit">{r ? "Save changes" : "Save rule"}</button>
-        <small className="muted">Lines you sorted by hand always keep your answer. {r ? "Saving keeps the old version in the history." : ""}</small></div>
+        <span className="rf-hint">Lines you sorted by hand always keep your answer. {r ? "Saving keeps the old version in the history." : ""}</span></div>
     </form>);
 }
 
@@ -57,21 +68,25 @@ function CardRuleForm({ d, r }: { d: any; r?: any }) {
   return (
     <form action={saveCardRuleAction} className="rule-form">
       {r ? <input type="hidden" name="id" value={r.id} /> : null}
-      <div className="rf-h">When a card purchase&apos;s merchant starts with…</div>
-      <div className="rf-row">
-        <label style={{ flex: 2 }}>Merchant<input name="match" required minLength={3} defaultValue={r?.match_text ?? ""} placeholder="e.g. HOME DEPOT" /></label>
-        <label style={{ flex: 2 }}>Name (optional)<input name="name" defaultValue={r?.name ?? ""} /></label>
-      </div>
-      <div className="rf-h">…fill in</div>
-      <div className="rf-row">
-        <label>Vendor<input name="vendor" defaultValue={r?.vendor ?? ""} placeholder="Home Depot" /></label>
-        <label>Category<select name="category" defaultValue={r?.category ?? ""}><option value="">–</option>{d.categories.map((c: any) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
-        <label>Home<select name="property" defaultValue={r?.property_id ?? ""}><option value="">– (Lumina&apos;s own cost)</option>{d.homes.map((h: any) => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
-      </div>
-      <div className="rf-row" style={{ alignItems: "center" }}>
-        <label className="check"><input type="checkbox" name="billable" defaultChecked={!!r?.owner_billable} /> Bill the home&apos;s owner</label>
-        <label className="check"><input type="checkbox" name="apply" defaultChecked /> Fill in waiting purchases that match</label>
-      </div>
+      <section className="rf-step">
+        <div className="rf-h"><span>1</span>When a card purchase&apos;s merchant starts with…</div>
+        <div className="rf-sentence">
+          <label className="rf-grow">Merchant<input name="match" required minLength={3} defaultValue={r?.match_text ?? ""} placeholder="e.g. HOME DEPOT" /></label>
+          <label className="rf-grow">Name for this rule (optional)<input name="name" defaultValue={r?.name ?? ""} /></label>
+        </div>
+      </section>
+      <section className="rf-step">
+        <div className="rf-h"><span>2</span>…fill in</div>
+        <div className="rf-sentence">
+          <label className="rf-grow">Vendor<input name="vendor" defaultValue={r?.vendor ?? ""} placeholder="Home Depot" /></label>
+          <label className="rf-grow">Category<select name="category" defaultValue={r?.category ?? ""}><option value="">No category</option>{d.categories.map((c: any) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
+          <label className="rf-grow">Home<select name="property" defaultValue={r?.property_id ?? ""}><option value="">No home (Lumina&apos;s own cost)</option>{d.homes.map((h: any) => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
+        </div>
+        <div className="rf-sentence">
+          <label className="check"><input type="checkbox" name="billable" defaultChecked={!!r?.owner_billable} /> Bill the home&apos;s owner</label>
+          <label className="check"><input type="checkbox" name="apply" defaultChecked /> Also fill in waiting purchases that match</label>
+        </div>
+      </section>
       <div className="btn-row"><button className="btn-dark" type="submit">{r ? "Save changes" : "Save card rule"}</button></div>
     </form>);
 }
@@ -114,10 +129,9 @@ export default async function RulesPage({ searchParams }: { searchParams: Promis
       <Link className="chip" href="/expenses">Card purchases</Link>
       <Link className="chip" href="/reconcile">Airbnb payouts</Link>
     </div>
-    <div className="cols-main">
-      <div className="stack">
+    <div className="stack">
         <Panel title="Trust bank rules" id="bank" right={`${on.length} on`}>
-          {on.length === 0 ? <p className="muted" style={{ margin: 0 }}>No rules yet. Make one on the right, or sort a line on <Link href="/reconcile/lines">Bank lines</Link> and tick &quot;make a rule&quot;.</p> : null}
+          {on.length === 0 ? <p className="muted" style={{ margin: 0 }}>No rules yet. Make one below, or sort a line on <Link href="/reconcile/lines">Bank lines</Link> and tick &quot;make a rule&quot;.</p> : null}
           {on.map((r: any) => <RuleRow key={r.id} r={r} />)}
           {off.length ? <details style={{ marginTop: 10 }}><summary className="muted">Turned off ({off.length})</summary>{off.map((r: any) => <RuleRow key={r.id} r={r} />)}</details> : null}
           <p className="ghost-note" style={{ margin: "10px 0 0" }}>Built in and always on: owner payments go to the owner named on the bank line, transfers between Lumina&apos;s own accounts are Lumina money, Stripe and Wander deposits are booking money, and Airbnb payouts are split by booking. A rule or your own answer wins over these where they differ.</p>
@@ -142,11 +156,8 @@ export default async function RulesPage({ searchParams }: { searchParams: Promis
               {sp.edit === r.id ? <CardRuleForm d={d} r={r} /> : null}
             </div>))}
         </Panel>
-      </div>
-      <div className="stack">
-        <Panel title="New trust bank rule"><BankRuleForm d={d} /></Panel>
-        <Panel title="New card purchase rule"><CardRuleForm d={d} /></Panel>
-      </div>
+      <Panel title="Make a trust bank rule" id="new-bank"><BankRuleForm d={d} /></Panel>
+      <Panel title="Make a card purchase rule" id="new-card"><CardRuleForm d={d} /></Panel>
     </div>
   </>);
 }

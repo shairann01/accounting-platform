@@ -208,7 +208,10 @@ main table:not(.bare) { background:var(--card); border:1px solid var(--line); bo
 .btn:hover, form.model button:hover { background:#2A2D34; color:#fff; text-decoration:none; }
 .btn.secondary { background:#fff; color:var(--ink); border:1px solid #C9CBD1; } .btn.secondary:hover { background:var(--hover); }
 .btn:disabled { opacity:.55; cursor:default; }
-input[type=text], input[type=search], input[type=date], input:not([type]), input[inputmode] { border:1px solid #D0D5DD; border-radius:8px; padding:8px 10px; background:#fff; min-height:38px; }
+input[type=text], input[type=search], input[type=date], input:not([type]), input[inputmode], input[type=number] { border:1px solid #C3C8D0; border-radius:8px; padding:9px 11px; background:#fff; min-height:42px; font-size:15px; }
+select { font-size:15px; color:var(--ink); }
+input::placeholder, textarea::placeholder { color:#857E74; opacity:1; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline:2px solid #B08D4A; outline-offset:1px; border-color:#B08D4A; }
 input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgba(36,70,184,.15); }
 form.model label { display:flex; align-items:center; gap:8px; margin:8px 0; }
 form.model button { margin-top:12px; }
@@ -302,7 +305,7 @@ details.group .row:last-child { border-bottom:0; }
 form.model > .card, form.model > .table-wrap { width:100%; }
 details > summary.linkish { cursor:pointer; list-style:none; color:var(--accent); font-weight:500; }
 details > summary.linkish::-webkit-details-marker { display:none; }
-.select { border:1px solid #D0D5DD; border-radius:8px; padding:8px 10px; background:#fff; min-height:38px; width:100%; }
+.select { border:1px solid #C3C8D0; border-radius:8px; padding:9px 11px; background:#fff; min-height:42px; width:100%; }
 .rail-search { padding:0 4px 6px; }
 .rail-search input { width:100%; background:var(--bg); border-color:var(--line); }
 .field { display:flex; flex-direction:column; gap:6px; font-size:13.5px; font-weight:600; } .field input { font-weight:500; font-variant-numeric:tabular-nums; }
@@ -320,17 +323,24 @@ details > summary.linkish::-webkit-details-marker { display:none; }
 .rule-card.off { opacity:.65; }
 .rule-card b { display:block; font-weight:600; } .rule-card small { display:block; color:var(--muted); font-size:12.5px; margin-top:2px; }
 .rc-top { display:flex; gap:10px; align-items:flex-start; flex-wrap:wrap; }
-.rule-form { display:grid; gap:8px; margin-top:10px; }
-.rule-form .rf-h { font-size:11px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; color:var(--gold-2); margin-top:4px; }
-.rule-form .rf-row { display:flex; gap:8px; flex-wrap:wrap; }
-.rule-form label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--muted); flex:1; min-width:120px; }
-.rule-form label.check { flex-direction:row; align-items:center; gap:6px; color:var(--ink, inherit); font-size:13px; flex:0 1 auto; }
-.rule-form input:not([type=checkbox]), .rule-form select { width:100%; }
-.rule-form .btn-row { margin-top:6px; align-items:center; }
-.rf-split summary { cursor:pointer; font-size:13px; color:var(--muted); margin-bottom:6px; }
+.rule-form { display:grid; gap:14px; margin-top:12px; }
+.rule-form .rf-step { border:1px solid #E2DACB; border-radius:12px; padding:16px 18px 14px; background:#FCFAF6; display:grid; gap:12px; }
+.rule-form .rf-h { display:flex; align-items:center; gap:10px; font-size:16px; font-weight:700; color:var(--ink); letter-spacing:0; text-transform:none; margin:0; }
+.rule-form .rf-h span { display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; border-radius:99px; background:var(--ink); color:#fff; font-size:13px; font-weight:700; flex:0 0 auto; }
+.rule-form .rf-row, .rule-form .rf-sentence { display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end; }
+.rule-form label { display:flex; flex-direction:column; gap:6px; font-size:14px; font-weight:600; color:var(--ink-2); flex:1; min-width:180px; }
+.rule-form label.rf-grow { flex:2 1 260px; } .rule-form label.rf-mode { flex:0 1 220px; } .rule-form label.rf-money { flex:0 1 170px; min-width:140px; }
+.rule-form label.check { flex-direction:row; align-items:center; gap:8px; color:var(--ink); font-size:15px; font-weight:500; flex:0 1 auto; min-width:0; }
+.rule-form label.check input { width:18px; height:18px; }
+.rule-form input:not([type=checkbox]), .rule-form select, .rule-form textarea { width:100%; font-size:15.5px; font-weight:400; color:var(--ink); }
+.rule-form .rf-hint { margin:0; font-size:13.5px; color:#5E5850; }
+.rule-form .btn-row { margin-top:2px; align-items:center; gap:14px; }
+.rule-form .btn-dark { font-size:15.5px; padding:12px 22px; }
+.rf-split summary { cursor:pointer; font-size:15px; font-weight:600; color:var(--ink-2); margin-bottom:10px; } .rf-split { display:grid; gap:10px; }
 .line-row td { vertical-align:top; }
 .line-edit { background:var(--bg, #FAF8F4); }
-.rule-form select, .rule-form input[type=number] { border:1px solid #D0D5DD; border-radius:8px; padding:8px 10px; background:#fff; min-height:38px; }
+.rule-form select, .rule-form input[type=number], .rule-form textarea { border:1px solid #B9BFC9; border-radius:10px; padding:10px 12px; background:#fff; min-height:46px; }
+.rule-form input[type=text], .rule-form input:not([type]), .rule-form input[inputmode], .rule-form input[type=date] { border-color:#B9BFC9; border-radius:10px; padding:10px 12px; min-height:46px; }
 
 /* Owner statement document (matches Lumina's statement layout) */
 .ostmt { --navy:#1F2E4A; --navy-2:#2B3D5E; background:#fff; border:1px solid var(--line); border-radius:14px; overflow:hidden; max-width:1100px; }
