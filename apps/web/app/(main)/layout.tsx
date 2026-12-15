@@ -26,7 +26,8 @@ export default async function MainLayout({ children }: { children: ReactNode }) 
         <form action="/search" className="rail-search" role="search"><input name="q" placeholder="Search…" aria-label="Search everything" /></form>
         <div className="nav-label">Run the month</div>
         <NavItem href="/" icon={<Icon.today />} label="Today" />
-        <NavItem href="/reconcile" icon={<Icon.reconcile />} label="Reconcile" count={c.inbox} hot={c.inbox > 0} also={["/problems"]} />
+        <NavItem href="/reconcile" icon={<Icon.reconcile />} label="Reconcile" count={c.inbox} hot={c.inbox > 0} also={["/problems", "/reconcile/lines"]} />
+        <NavItem href="/rules" icon={<Icon.scale />} label="Rules" />
         <NavItem href="/payouts" icon={<Icon.payouts />} label="Payouts" />
         <NavItem href="/statements" icon={<Icon.statements />} label="Statements" />
         <NavItem href="/deposits" icon={<Icon.deposits />} label="Deposits" />

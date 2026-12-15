@@ -314,3 +314,20 @@ details > summary.linkish::-webkit-details-marker { display:none; }
   .invoice-sheet { border:0 !important; box-shadow:none !important; grid-column:1 / -1; }
   body { background:#fff !important; }
 }
+
+/* Rule builder and line editing */
+.rule-card { border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-bottom:8px; background:var(--card); }
+.rule-card.off { opacity:.65; }
+.rule-card b { display:block; font-weight:600; } .rule-card small { display:block; color:var(--muted); font-size:12.5px; margin-top:2px; }
+.rc-top { display:flex; gap:10px; align-items:flex-start; flex-wrap:wrap; }
+.rule-form { display:grid; gap:8px; margin-top:10px; }
+.rule-form .rf-h { font-size:11px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; color:var(--gold-2); margin-top:4px; }
+.rule-form .rf-row { display:flex; gap:8px; flex-wrap:wrap; }
+.rule-form label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--muted); flex:1; min-width:120px; }
+.rule-form label.check { flex-direction:row; align-items:center; gap:6px; color:var(--ink, inherit); font-size:13px; flex:0 1 auto; }
+.rule-form input:not([type=checkbox]), .rule-form select { width:100%; }
+.rule-form .btn-row { margin-top:6px; align-items:center; }
+.rf-split summary { cursor:pointer; font-size:13px; color:var(--muted); margin-bottom:6px; }
+.line-row td { vertical-align:top; }
+.line-edit { background:var(--bg, #FAF8F4); }
+.rule-form select, .rule-form input[type=number] { border:1px solid #D0D5DD; border-radius:8px; padding:8px 10px; background:#fff; min-height:38px; }

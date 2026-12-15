@@ -36,7 +36,7 @@ export default async function ReconcilePage({ searchParams }: { searchParams: Pr
       <span className={live(k.bank_lines > 0, k.live_banks === 0)}><i />Relay trust{k.live_banks ? " · live" : k.bank_lines ? " · statements" : ""}</span>
       <span className="src off"><i />Vrbo</span>
       <span className="src off"><i />Stripe</span>
-      <span className="src off"><i />Ramp</span>
+      <span className="src"><i />Ramp</span>
       <span className="src off"><i />Breezeway</span>
       <span className="src off"><i />QuickBooks</span>
     </div>
@@ -104,11 +104,12 @@ export default async function ReconcilePage({ searchParams }: { searchParams: Pr
         </Panel>
 
         <div id="rules" />
-        <Panel title="Learned rules" right={d.learned.length ? `${d.learned.length} from your choices` : undefined}>
+        <Panel title="Rules" right={<Link href="/rules">Build and edit rules</Link>}>
+          <div className="btn-row" style={{ marginTop: 0, marginBottom: 8 }}><Link className="btn-dark" href="/reconcile/lines">Sort bank lines one by one</Link><Link className="btn-line" href="/rules">New rule</Link></div>
           {d.learned.map((r: any) => (
             <div className="rule" key={r.id} style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
               <div style={{ flex: 1 }}><b>Money {r.direction === "IN" ? "in" : "out"} like "{String(r.example).length > 40 ? String(r.example).slice(0, 38) + "…" : r.example}": {r.label}{r.owner ? `, ${r.owner}` : ""}{r.home ? `, ${r.home}` : ""}</b>
-                <small>Learned from {r.created_by} on {r.created} · sorts {r.uses} line{r.uses === 1 ? "" : "s"}</small></div>
+                <small>{r.learned ? "Learned from" : "Made by"} {r.created_by} on {r.created} · sorts {r.uses} line{r.uses === 1 ? "" : "s"} · <Link href={`/rules?edit=${r.id}#r-${r.id}`}>Edit</Link></small></div>
               <form action={retireRuleAction}><input type="hidden" name="rule" value={r.id} /><button className="btn-line" type="submit" style={{ fontSize: 12, padding: "4px 10px" }}>Turn off</button></form>
             </div>))}
           {d.learned.length === 0 ? <div className="rule"><b>No rules learned from your choices yet</b><small>When you sort a bank line on the <Link href="/books#sort">Ledger</Link> page, Ledger remembers it and sorts lines like it automatically.</small></div> : null}

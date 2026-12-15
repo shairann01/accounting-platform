@@ -70,7 +70,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
 
     {tab === "rules" ? (
       <Panel title="Rules" right={`${d.rules.length} active`}>
-        <p style={{ margin: "0 0 12px" }}>Rules fill in new purchases by themselves. They're learned when someone ticks "Remember for this merchant" while coding a purchase. A card can also have a home it always belongs to.</p>
+        <p style={{ margin: "0 0 12px" }}>Rules fill in new purchases by themselves. They're learned when someone ticks "Remember for this merchant" while coding a purchase, or you can <Link href="/rules#card">build and edit them on the Rules page</Link>. A card can also have a home it always belongs to.</p>
         {d.rules.length ? (
           <table className="lt"><thead><tr><th>When</th><th>Fill in</th><th className="num">Used</th><th /></tr></thead>
             <tbody>{d.rules.map((r: any) => (
