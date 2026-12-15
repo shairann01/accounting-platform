@@ -16,6 +16,8 @@ import { applyLuminaSetupOnce, moveLuminaBooksStartOnce, applyStatementMethodsOn
 import { postTrustFromBank } from "../ledger/trust-month.js";
 import { applySeedFilesOnce } from "./seed-files.js";
 import { postAllStatementCommissions } from "../reports/statements.js";
+import { RampPayClient } from "../ramp/pay.js";
+import { refreshSentPayments } from "../ramp/pay-flow.js";
 import { RampClient, rampConfigFromEnv } from "../ramp/client.js";
 import { syncRamp } from "../ramp/sync.js";
 
@@ -59,6 +61,12 @@ export async function runDailyJob(db: pg.Pool, now = new Date(), opts: { guestyL
   const ramp = rampConfigFromEnv();
   if (ramp) await step("ramp", () => syncRamp(db, t.tenantId, new RampClient(ramp), now));
   else results.push({ step: "ramp", ok: false, detail: "Ramp keys are not set" });
+  if (ramp) await step("ramp payments", async () => {
+    const sent = await withTenant(db, t.tenantId, async (tx) => (await tx.query("SELECT count(*)::int AS n FROM payment WHERE tenant_id=$1 AND status='SENT' AND ramp_bill_id IS NOT NULL", [t.tenantId])).rows[0].n);
+    if (!sent) return { checked: 0 };
+    const le = await withTenant(db, t.tenantId, async (tx) => (await tx.query("SELECT id FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t.tenantId])).rows[0].id);
+    return refreshSentPayments(db, t.tenantId, le, new RampPayClient(ramp), now.toISOString().slice(0, 10));
+  });
   await step("trust books", () => withTenant(db, t.tenantId, async (tx) => {
     const le = (await tx.query("SELECT id FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t.tenantId])).rows[0].id;
     return postTrustFromBank(tx, t.tenantId, le, { today: now.toISOString().slice(0, 10) });
