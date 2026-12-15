@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { expensesPage, categoryLabel } from "@/lib/spend";
-import { addExpenseAction, approveReadyAction, cardDefaultAction, importCardFileAction, retireExpenseRuleAction } from "@/lib/spend-actions";
+import { expensesPage, categoryLabel, rampPanel } from "@/lib/spend";
+import { addExpenseAction, approveReadyAction, cardDefaultAction, importCardFileAction, pullRampAction, retireExpenseRuleAction } from "@/lib/spend-actions";
 import { usd, shortDay } from "@/lib/format";
 import { ActionNote, LedgerHeader, Panel } from "@/components/ledger-ui";
 import { WaitingForGuesty } from "@/components/ui";
@@ -18,6 +18,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
   const head = <LedgerHeader eyebrow="Expenses" title="Every purchase, tagged to a home."
     sub="Card charges, bank payments and money people spent themselves. Say which home each one was for and whether the owner pays; approved lines bill the owner (with your markup) on their statement. Nothing here pays anyone." />;
   const d = await expensesPage();
+  const ramp = await rampPanel();
   if (!d) return (<>{head}<WaitingForGuesty /></>);
   const tab = (TABS.find(([k]) => k === sp.tab)?.[0] ?? "todo") as string;
   const q = (sp.q ?? "").trim().toLowerCase();
@@ -36,6 +37,30 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
       <div className="stat"><div className="stat-label">Need a receipt</div><div className="stat-value">{by(["NEEDS_RECEIPT"]).length}</div><div className="stat-note">Over $75</div></div>
       <div className="stat"><div className="stat-label">Ready to approve</div><div className="stat-value">{counts.ready}</div><div className="stat-note">{usd(by(["READY"]).reduce((a: bigint, r: any) => a + BigInt(r.amount_minor), 0n))}</div></div>
       <div className="stat"><div className="stat-label">Billed to owners this month</div><div className="stat-value">{usd(billedMonth)}</div><div className="stat-note"><Link href="/owner-check">Owner billing check</Link></div></div>
+    </div>
+
+    <div className="card" style={{ padding: "16px 20px", marginBottom: 18, display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
+      <div style={{ flex: 1, minWidth: 260 }}>
+        <div className="eyebrow" style={{ marginBottom: 4 }}>Ramp feed</div>
+        {!ramp.configured ? (<>
+          <div style={{ fontWeight: 600 }}>Not connected yet. Once it is, Ramp card purchases land here by themselves every morning.</div>
+          <details style={{ marginTop: 6 }}><summary className="soft" style={{ cursor: "pointer" }}>How to connect Ramp (about 5 minutes, needs a Ramp admin)</summary>
+            <ol className="soft" style={{ fontSize: 13, margin: "8px 0 0", paddingLeft: 18, lineHeight: 1.6 }}>
+              <li>In Ramp, open Settings, then Ramp Developer, then Apps (app.ramp.com/settings/ramp-developer).</li>
+              <li>Click Create new app (or Start building), name it &quot;Lumina Ledger&quot;, accept the terms and create it.</li>
+              <li>Under Grant types, turn on Client credentials.</li>
+              <li>Under Scopes, click Configure allowed scopes and tick only transactions:read and receipts:read. Nothing else.</li>
+              <li>Copy the Client ID and Client Secret. Don&apos;t paste them in chat.</li>
+              <li>In Vercel, open accounting-platform, then Settings, then Environment Variables. Add RAMP_CLIENT_ID and RAMP_CLIENT_SECRET (tick Sensitive), Save.</li>
+              <li>Open Deployments, click the three dots on the top one, then Redeploy. Come back here and press Pull from Ramp now.</li>
+            </ol></details>
+        </>) : ramp.status?.last_error ? (
+          <div><span className="pill warn">Last pull failed</span> <span className="soft">{ramp.status.last_error}</span></div>
+        ) : (
+          <div><span className="pill ok">Connected</span> <span className="soft">{ramp.status?.last_ok_at ? `Last pulled ${new Date(ramp.status.last_ok_at).toLocaleString("en-US", { timeZone: "America/Phoenix", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}. ${ramp.linked} purchases from Ramp so far.` : "Not pulled yet."} Settled purchases from {d.start ? shortDay(d.start) : "the books start"} on, with memos and receipts. Read-only: nothing is changed or paid in Ramp.</span></div>
+        )}
+      </div>
+      {ramp.configured && <form action={pullRampAction}><button className="btn-dark" type="submit">Pull from Ramp now</button></form>}
     </div>
 
     <div className="sel-row" style={{ justifyContent: "space-between", marginBottom: 14 }}>
@@ -105,13 +130,13 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
         </form>
         <p className="soft" style={{ fontSize: 12.5, margin: "10px 0 0" }}>A vendor sent an invoice? Add it on <Link href="/bills">Bills</Link>. A teammate paid? Pick &quot;A teammate&apos;s own money&quot; and they show on <Link href="/reimbursements">Reimbursements</Link>. Paid from the trust account? Those come in with the bank lines and are sorted on the <Link href="/books#sort">Ledger</Link> page instead.</p>
       </Panel>
-      <Panel title="Bring in a card's purchases">
+      <Panel title="No Ramp? Bring in a card file">
         <form action={importCardFileAction} style={{ display: "grid", gap: 10 }}>
           <input type="file" name="file" accept=".csv,text/csv" required aria-label="Card CSV file" />
           <div className="sel-row"><select name="paid" defaultValue="LUMINA_CARD" aria-label="Paid with"><option value="LUMINA_CARD">Lumina card</option><option value="LUMINA_BANK">Lumina bank account</option></select>
             <button className="btn-dark" type="submit">Add purchases</button></div>
         </form>
-        <p className="soft" style={{ fontSize: 12.5, margin: "10px 0 0" }}>A CSV export from Ramp, Amex, Chase, Capital One or most banks. Payments to the card are skipped, and purchases already here aren&apos;t added twice. Purchases from before {d.start ? shortDay(d.start) : "the books start"} are left out.</p>
+        <p className="soft" style={{ fontSize: 12.5, margin: "10px 0 0" }}>For cards that aren&apos;t on Ramp: a CSV export from Amex, Chase, Capital One or most banks. Payments to the card are skipped, and purchases already here aren&apos;t added twice. Purchases from before {d.start ? shortDay(d.start) : "the books start"} are left out.</p>
       </Panel>
     </div>
   </>);

@@ -66,7 +66,7 @@ export function pickRule(rules: Rule[], merchant: string, cardLast4: string | nu
 }
 
 export interface NewExpense { spentOn: string; merchant: string; amountMinor: bigint; paidFrom: PaidFrom; cardLast4?: string | null; note?: string | null;
-  source?: "MANUAL" | "CARD_FILE" | "RECEIPT_LINK" | "BILL"; sourceRef?: string | null;
+  source?: "MANUAL" | "CARD_FILE" | "RECEIPT_LINK" | "BILL" | "RAMP"; sourceRef?: string | null;
   /** Bills: the vendor's name and invoice number, and when it's due. TEAM: who paid. */
   vendorName?: string | null; billNo?: string | null; dueOn?: string | null; paidFor?: string | null }
 
@@ -253,7 +253,7 @@ export function statusOf(e: { voided_at: unknown; approved_at: unknown; first_ap
   return "READY";
 }
 
-export const EXPENSE_COLS = `e.id, e.source, e.spent_on::text AS spent_on, e.merchant, e.amount_minor, e.paid_from, e.card_last4, e.category, e.allocation, e.note,
+export const EXPENSE_COLS = `e.id, e.source, e.spent_on::text AS spent_on, e.merchant, e.amount_minor, e.paid_from, e.card_last4, e.category, e.allocation, e.note, e.ramp_link,
   e.receipt_id, e.receipt_id IS NOT NULL AS has_receipt, e.no_receipt_reason, e.duplicate_of, e.rule_id, e.created_by, e.created_at, e.approved_by, e.approved_at,
   e.voided_by, e.voided_at, v.name AS vendor, e.bill_no, e.due_on::text AS due_on, e.paid_for, e.first_approved_by, e.first_approved_at,
   e.settled_on::text AS settled_on, e.settled_ref, e.settled_by,

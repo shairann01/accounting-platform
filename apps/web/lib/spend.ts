@@ -73,3 +73,12 @@ export async function spendCounts(): Promise<{ toDo: number; check: number }> {
     return { toDo: r.n, check: 0 };
   });
 }
+
+/** The Ramp feed box on Expenses: are keys set, when it last pulled, and how many purchases came from Ramp. */
+export async function rampPanel() {
+  const { rampConfigFromEnv } = await import("@lumina/engine/ramp/client");
+  const { rampStatus } = await import("@lumina/engine/ramp/sync");
+  const configured = !!rampConfigFromEnv();
+  if (!(await maybeTenantId())) return { configured, status: null, linked: 0 };
+  return { configured, ...(await inTenant((tx, t) => rampStatus(tx, t))) };
+}

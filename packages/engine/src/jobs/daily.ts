@@ -15,6 +15,8 @@ import { ownerBillingCheck } from "../expenses/billing-check.js";
 import { applyLuminaSetupOnce, moveLuminaBooksStartOnce } from "./lumina-setup.js";
 import { postTrustFromBank } from "../ledger/trust-month.js";
 import { applySeedFilesOnce } from "./seed-files.js";
+import { RampClient, rampConfigFromEnv } from "../ramp/client.js";
+import { syncRamp } from "../ramp/sync.js";
 
 export interface StepResult { step: string; ok: boolean; detail: unknown }
 
@@ -52,6 +54,9 @@ export async function runDailyJob(db: pg.Pool, now = new Date(), opts: { guestyL
       (await tx.query("SELECT id, institution_name FROM plaid_item WHERE tenant_id=$1 AND environment=$2", [t.tenantId, client.env])).rows);
     for (const it of items) await step(`bank:${it.institution_name ?? it.id}`, () => syncPlaidItem(db, t.tenantId, client, it.id, now));
   }
+  const ramp = rampConfigFromEnv();
+  if (ramp) await step("ramp", () => syncRamp(db, t.tenantId, new RampClient(ramp), now));
+  else results.push({ step: "ramp", ok: false, detail: "Ramp keys are not set" });
   await step("trust books", () => withTenant(db, t.tenantId, async (tx) => {
     const le = (await tx.query("SELECT id FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t.tenantId])).rows[0].id;
     return postTrustFromBank(tx, t.tenantId, le, { today: now.toISOString().slice(0, 10) });

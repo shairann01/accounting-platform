@@ -2,7 +2,9 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
-import { inTenant } from "@/lib/db";
+import { inTenant, tenantPool } from "@/lib/db";
+import { RampClient, rampConfigFromEnv } from "@lumina/engine/ramp/client";
+import { syncRamp } from "@lumina/engine/ramp/sync";
 import { me, signedInName } from "@/lib/me";
 import { parseDecimalToMinor } from "@lumina/engine/money/money";
 import {
@@ -262,4 +264,20 @@ export async function undismissFindingAction(fd: FormData) {
   await inTenant((tx, t) => undismissFinding(tx, t, String(fd.get("key") ?? "")));
   refresh();
   go(String(fd.get("back") || "/owner-check"), "ok:Back on the list.");
+}
+
+/** Pulls Ramp now (the daily job does the same each morning). Read-only towards Ramp. */
+export async function pullRampAction() {
+  await signedInName();
+  let msg: string;
+  try {
+    const cfg = rampConfigFromEnv();
+    if (!cfg) throw new Error("Ramp isn't connected yet. Add RAMP_CLIENT_ID and RAMP_CLIENT_SECRET in Vercel first (steps are in the Ramp box).");
+    const { db, tenantId } = await tenantPool();
+    const r = await syncRamp(db, tenantId, new RampClient(cfg));
+    const bits = [`${r.added} new`, r.matched ? `${r.matched} matched to purchases already here` : "", r.receipts ? `${r.receipts} receipts copied` : "", r.pending ? `${r.pending} still pending in Ramp (they come in once they settle)` : ""].filter(Boolean);
+    msg = `ok:Pulled from Ramp: ${bits.join(", ")}.`;
+  } catch (e) { msg = errMsg(e); }
+  refresh();
+  go("/expenses", msg);
 }

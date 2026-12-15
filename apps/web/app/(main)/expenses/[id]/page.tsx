@@ -40,6 +40,7 @@ export default async function ExpensePage({ params, searchParams }: { params: Pr
           <div className="kv"><span>Vendor</span><b>{e.vendor ?? e.merchant}</b></div>
           <div className="kv"><span>Category</span><span>{categoryLabel(e.category)}</span></div>
           {e.note ? <div className="kv"><span>Note</span><span>{e.note}</span></div> : null}
+          {e.ramp_link ? <div className="kv"><span>From Ramp</span><span><a href={e.ramp_link} target="_blank" rel="noreferrer">Open in Ramp</a></span></div> : null}
           <table className="lt" style={{ marginTop: 10 }}><thead><tr><th>Home</th><th className="num">Amount</th><th>Owner pays</th><th>Work order</th><th /></tr></thead>
             <tbody>{e.splits.map((s: any) => (
               <tr key={s.line_no}><td>{s.home ?? <span className="soft">Lumina (business)</span>}{s.note ? <div className="soft" style={{ fontSize: 12 }}>{s.note}</div> : null}</td><td className="num">{usd(s.amount_minor)}</td>
