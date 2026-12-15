@@ -1,0 +1,24 @@
+{
+  "note": "Spending categories. ownerBillable = usually billed to the owner when bought for a managed home (a person can change it on each expense).",
+  "categories": [
+    { "key": "REPAIRS", "label": "Repairs & maintenance", "ownerBillable": true },
+    { "key": "SUPPLIES", "label": "Supplies & amenities", "ownerBillable": true },
+    { "key": "CLEANING", "label": "Cleaning & laundry", "ownerBillable": true },
+    { "key": "LANDSCAPING_POOL", "label": "Landscaping, pool & spa", "ownerBillable": true },
+    { "key": "PEST", "label": "Pest control", "ownerBillable": true },
+    { "key": "FURNISHINGS", "label": "Furniture, linens & equipment", "ownerBillable": true },
+    { "key": "UTILITIES", "label": "Utilities, internet & TV", "ownerBillable": true },
+    { "key": "HOA_PERMITS", "label": "HOA, permits & licenses", "ownerBillable": true },
+    { "key": "RENT", "label": "Rent (Lumina's leased homes)", "ownerBillable": false },
+    { "key": "SOFTWARE", "label": "Software & subscriptions", "ownerBillable": false },
+    { "key": "ADVERTISING", "label": "Advertising & photos", "ownerBillable": false },
+    { "key": "TRAVEL", "label": "Travel, gas & vehicle", "ownerBillable": false },
+    { "key": "MEALS", "label": "Meals", "ownerBillable": false },
+    { "key": "OFFICE", "label": "Office & phone", "ownerBillable": false },
+    { "key": "PAYROLL_CONTRACTORS", "label": "Staff & contractors", "ownerBillable": false },
+    { "key": "PROFESSIONAL", "label": "Legal, accounting & professional", "ownerBillable": false },
+    { "key": "FEES", "label": "Bank, card & platform fees", "ownerBillable": false },
+    { "key": "GUEST_REFUNDS", "label": "Guest refunds & concessions", "ownerBillable": false },
+    { "key": "OTHER", "label": "Other", "ownerBillable": false }
+  ]
+}
