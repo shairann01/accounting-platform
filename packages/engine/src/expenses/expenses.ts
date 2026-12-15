@@ -66,7 +66,7 @@ export function pickRule(rules: Rule[], merchant: string, cardLast4: string | nu
 }
 
 export interface NewExpense { spentOn: string; merchant: string; amountMinor: bigint; paidFrom: PaidFrom; cardLast4?: string | null; note?: string | null;
-  source?: "MANUAL" | "CARD_FILE" | "RECEIPT_LINK" | "BILL"; sourceRef?: string | null;
+  source?: "MANUAL" | "CARD_FILE" | "RECEIPT_LINK" | "BILL" | "RAMP"; sourceRef?: string | null;
   /** Bills: the vendor's name and invoice number, and when it's due. TEAM: who paid. */
   vendorName?: string | null; billNo?: string | null; dueOn?: string | null; paidFor?: string | null }
 
@@ -171,9 +171,65 @@ export async function retireExpenseRule(tx: Tx, tenantId: string, ruleId: string
   await tx.query(`UPDATE expense_rule SET retired_at=now(), retired_by=$3 WHERE tenant_id=$1 AND id=$2 AND retired_at IS NULL`, [tenantId, ruleId, by]);
 }
 
+export interface ExpenseRuleInput { id?: string | null; merchantText: string; vendorName?: string | null; category?: string | null; propertyId?: string | null; ownerBillable?: boolean | null; name?: string | null }
+
+/** Creates a card purchase rule from scratch, or saves an edit as a new version (the old one is kept, turned off). */
+export async function saveExpenseRule(tx: Tx, tenantId: string, i: ExpenseRuleInput, by: string): Promise<{ id: string; waiting: number }> {
+  const key = merchantKey(i.merchantText);
+  if (key.length < 3) throw new Error("Type at least 3 letters of the merchant name, the way it shows on the card.");
+  if (i.category && !CATEGORIES.some((c) => c.key === i.category)) throw new Error("Pick a category.");
+  if (!i.category && !i.propertyId && !i.vendorName?.trim()) throw new Error("Say what the rule fills in: a vendor, a category or a home.");
+  const vendorId = i.vendorName?.trim() ? await ensureVendor(tx, tenantId, i.vendorName, by) : null;
+  if (i.id) {
+    const old = (await tx.query(`SELECT id, card_last4 FROM expense_rule WHERE tenant_id=$1 AND id=$2 AND deleted_at IS NULL`, [tenantId, i.id])).rows[0];
+    if (!old || old.card_last4) throw new Error("That rule wasn't found.");
+  }
+  // Only one rule per merchant text is on at a time: this one replaces any other.
+  const others = (await tx.query(`SELECT id FROM expense_rule WHERE tenant_id=$1 AND card_last4 IS NULL AND retired_at IS NULL AND (match_text=$2 OR id=$3)`,
+    [tenantId, key, i.id ?? null])).rows;
+  for (const o of others) await tx.query(`UPDATE expense_rule SET retired_at=now(), retired_by=$3 WHERE tenant_id=$1 AND id=$2`, [tenantId, o.id, by]);
+  const id = (await tx.query(
+    `INSERT INTO expense_rule (tenant_id, match_text, vendor_id, category, property_id, owner_billable, created_by, replaces, name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+    [tenantId, key, vendorId, i.category || null, i.propertyId || null, i.propertyId ? !!i.ownerBillable : null, by, i.id ?? null, i.name?.trim().slice(0, 80) || null])).rows[0].id as string;
+  await tx.query(`INSERT INTO change_log (tenant_id, subject_type, subject_id, action, detail, by_name) VALUES ($1,'expense_rule',$2,$3,$4,$5)`,
+    [tenantId, id, i.id ? "edited" : "created", JSON.stringify({ replaces: i.id ?? null }), by]);
+  return { id, waiting: (await waitingFor(tx, tenantId, id)).length };
+}
+
+/** Purchases still waiting to be coded (no category, not approved) that a rule fits. */
+async function waitingFor(tx: Tx, tenantId: string, ruleId: string) {
+  const rule = (await tx.query(`SELECT id, match_text, vendor_id, category, property_id, owner_billable, card_last4 FROM expense_rule WHERE tenant_id=$1 AND id=$2`, [tenantId, ruleId])).rows[0] as Rule;
+  const rows = (await tx.query(`SELECT id, merchant, amount_minor FROM expense WHERE tenant_id=$1 AND category IS NULL AND approved_at IS NULL AND voided_at IS NULL`, [tenantId])).rows;
+  return rows.filter((e) => pickRule([rule], e.merchant, null).merchant);
+}
+
+/** Fills in waiting purchases from a rule (only ones nobody has coded yet). */
+export async function applyExpenseRule(tx: Tx, tenantId: string, ruleId: string, by: string): Promise<number> {
+  const rule = (await tx.query(`SELECT id, vendor_id, category, property_id, owner_billable FROM expense_rule WHERE tenant_id=$1 AND id=$2 AND retired_at IS NULL`, [tenantId, ruleId])).rows[0];
+  if (!rule) throw new Error("That rule is off.");
+  const hits = await waitingFor(tx, tenantId, ruleId);
+  for (const e of hits) {
+    await tx.query(`UPDATE expense SET vendor_id=coalesce($3, vendor_id), category=$4, allocation=$5, rule_id=$6 WHERE tenant_id=$1 AND id=$2`,
+      [tenantId, e.id, rule.vendor_id, rule.category, rule.property_id ? "PROPERTY" : rule.category ? "BUSINESS" : null, rule.id]);
+    if (rule.property_id) {
+      await tx.query(`DELETE FROM expense_split WHERE tenant_id=$1 AND expense_id=$2`, [tenantId, e.id]);
+      await tx.query(`INSERT INTO expense_split (tenant_id, expense_id, line_no, property_id, amount_minor, owner_billable) VALUES ($1,$2,1,$3,$4,$5)`,
+        [tenantId, e.id, rule.property_id, e.amount_minor, !!rule.owner_billable]);
+    }
+  }
+  if (hits.length) await tx.query(`INSERT INTO change_log (tenant_id, subject_type, subject_id, action, detail, by_name) VALUES ($1,'expense_rule',$2,'applied',$3,$4)`,
+    [tenantId, ruleId, JSON.stringify({ purchases: hits.length }), by]);
+  return hits.length;
+}
+
+export async function deleteExpenseRule(tx: Tx, tenantId: string, ruleId: string, by: string) {
+  await tx.query(`UPDATE expense_rule SET retired_at=coalesce(retired_at, now()), retired_by=coalesce(retired_by,$3), deleted_at=now(), deleted_by=$3 WHERE tenant_id=$1 AND id=$2 AND deleted_at IS NULL`, [tenantId, ruleId, by]);
+  await tx.query(`INSERT INTO change_log (tenant_id, subject_type, subject_id, action, by_name) VALUES ($1,'expense_rule',$2,'deleted',$3)`, [tenantId, ruleId, by]);
+}
+
 export async function listExpenseRules(tx: Tx, tenantId: string) {
   return (await tx.query(
-    `SELECT r.id, r.match_text, r.card_last4, r.category, r.owner_billable, v.name AS vendor, p.display_name AS home, r.created_by, r.created_at,
+    `SELECT r.id, r.name, r.match_text, r.card_last4, r.category, r.owner_billable, r.property_id, v.name AS vendor, p.display_name AS home, r.created_by, r.created_at,
             (SELECT count(*)::int FROM expense e WHERE e.tenant_id=r.tenant_id AND e.rule_id=r.id) AS uses
        FROM expense_rule r LEFT JOIN vendor v ON v.tenant_id=r.tenant_id AND v.id=r.vendor_id LEFT JOIN property p ON p.tenant_id=r.tenant_id AND p.id=r.property_id
       WHERE r.tenant_id=$1 AND r.retired_at IS NULL ORDER BY r.card_last4 NULLS FIRST, r.match_text`, [tenantId])).rows;
@@ -253,7 +309,7 @@ export function statusOf(e: { voided_at: unknown; approved_at: unknown; first_ap
   return "READY";
 }
 
-export const EXPENSE_COLS = `e.id, e.source, e.spent_on::text AS spent_on, e.merchant, e.amount_minor, e.paid_from, e.card_last4, e.category, e.allocation, e.note,
+export const EXPENSE_COLS = `e.id, e.source, e.spent_on::text AS spent_on, e.merchant, e.amount_minor, e.paid_from, e.card_last4, e.category, e.allocation, e.note, e.ramp_link,
   e.receipt_id, e.receipt_id IS NOT NULL AS has_receipt, e.no_receipt_reason, e.duplicate_of, e.rule_id, e.created_by, e.created_at, e.approved_by, e.approved_at,
   e.voided_by, e.voided_at, v.name AS vendor, e.bill_no, e.due_on::text AS due_on, e.paid_for, e.first_approved_by, e.first_approved_at,
   e.settled_on::text AS settled_on, e.settled_ref, e.settled_by,
