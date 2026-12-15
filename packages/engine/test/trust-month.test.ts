@@ -79,7 +79,7 @@ describe("posting December's trust account", () => {
 describe("splitting a stay's money", () => {
   const stay = (over: Partial<StayMoney> = {}): StayMoney => ({
     reservationId: "r", propertyId: "p", home: "H", photoUrl: null, model: "CUSTODIAL", channel: "airbnb", code: "X", checkIn: "2026-12-02", checkOut: "2026-12-05", nights: 3,
-    payout: 100000n, taxes: 10000n, deposit: 0n, ownerGross: 0n, channelFeeOwner: 0n, commission: 0n, ownerNet: 72000n, luminaNet: 18000n, rateBps: 2000, issue: null, commissionBase: 0n, lessChargeSections: [], cleaningCostPerStay: null,
+    payout: 100000n, taxes: 10000n, deposit: 0n, ownerGross: 0n, channelFeeOwner: 0n, commission: 0n, ownerNet: 72000n, luminaNet: 18000n, rateBps: 2000, issue: null, commissionBase: 0n, lessChargeSections: [], cleaningCostPerStay: null, ownerCollected: false,
     owners: [{ partyId: "a", name: "A", shareBps: 5000, amount: 36000n }, { partyId: "b", name: "B", shareBps: 5000, amount: 36000n }], ...over });
   it("gives owners their shares, holds the tax, and the rest is Lumina's", () => {
     const all = stayCredits(stay(), 100000n)!;

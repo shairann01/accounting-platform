@@ -370,8 +370,9 @@ export async function statementData(propertyId: string, key?: string | null) {
     const adjustment = commissionAdjustment(cur, draft.lines);
     // Homes charged a flat actual cleaning cost per stay (owner stays included): offer it as one line until one exists.
     const perStay = cur.find((s) => s.cleaningCostPerStay)?.cleaningCostPerStay ?? null;
-    const cleaningSuggestion = perStay && cur.length && !draft.lines.some((l: any) => l.section === "CLEANING")
-      ? { count: cur.length, eachMinor: perStay, totalMinor: perStay * BigInt(cur.length) } : null;
+    const cleaned = cur.filter((s) => !s.ownerCollected).length; // a stay the owner took payment for is the owner's to clean
+    const cleaningSuggestion = perStay && cleaned && !draft.lines.some((l: any) => l.section === "CLEANING")
+      ? { count: cleaned, eachMinor: perStay, totalMinor: perStay * BigInt(cleaned) } : null;
     const settings = await statementSettings(tx, t);
     const booksStart = (await tx.query("SELECT books_start::text AS d FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t])).rows[0]?.d as string | null;
     return { p, m, prevM, cur, prev, months, owners, model, next, nextMoney: nextIds.filter((s) => s.checkIn >= todayKey()).slice(0, 3), ytd, daysInMonth: daysIn(m), charges, draft, settings, booksStart, adjustment, cleaningSuggestion };

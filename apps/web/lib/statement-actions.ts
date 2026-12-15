@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { inTenant } from "./db";
 import { whoDid } from "./me";
 import { parseDecimalToMinor } from "@lumina/engine/money/money";
-import { addStatementLine, removeStatementLine, setStatementNote, finalizeStatement, reopenStatement, saveStatementSettings, type Section } from "@lumina/engine/reports/statements";
+import { addStatementLine, removeStatementLine, setStatementNote, finalizeStatement, reopenStatement, saveStatementSettings, setStayCollection, type Section } from "@lumina/engine/reports/statements";
 
 /** Draft statement edits. Records only: nothing here pays an owner. */
 const isId = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
@@ -75,5 +75,22 @@ export async function settingsAction(fd: FormData) {
     await inTenant((tx, t) => saveStatementSettings(tx, t, { footer: String(fd.get("footer") ?? ""), tagline: String(fd.get("tagline") ?? "") }, by));
     msg = "ok:Footer saved for every statement.";
   } catch (e) { msg = err(e); }
+  back(h, m, msg);
+}
+
+export async function collectionAction(fd: FormData) {
+  const h = id(fd.get("h")), m = mkey(fd.get("m"));
+  let msg: string;
+  try {
+    const by = await whoDid(fd) || "Lumina";
+    const who = String(fd.get("who")) === "OWNER" ? "OWNER" : "LUMINA";
+    await inTenant(async (tx, t) => {
+      await setStayCollection(tx, t, id(fd.get("res")), who, by);
+      const { postTrustFromBank } = await import("@lumina/engine/ledger/trust-month");
+      await postTrustFromBank(tx, t, await le(tx, t), { today: new Date().toISOString().slice(0, 10) });
+    });
+    msg = who === "OWNER" ? "ok:Marked as paid to the owner directly. It shows for information and adds nothing to what Lumina owes." : "ok:Marked as paid to Lumina.";
+  } catch (e) { msg = err(e); }
+  revalidatePath("/", "layout");
   back(h, m, msg);
 }

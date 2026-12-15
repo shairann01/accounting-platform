@@ -19,6 +19,8 @@ export interface StayMoney {
   commissionBase: bigint;
   lessChargeSections: string[];
   cleaningCostPerStay: bigint | null;
+  /** The guest paid the owner directly: shown for information, adds nothing to trust or to what Lumina owes. */
+  ownerCollected: boolean;
   /** Why the split couldn't be worked out, in plain words (no terms, payout doesn't add up). */
   issue: string | null;
   owners: Array<{ partyId: string; name: string; shareBps: number; amount: bigint }>;
@@ -32,6 +34,7 @@ export async function stayMoney(
   const rows = (await tx.query(
     `SELECT r.id, r.confirmation_code, r.channel, r.check_in::text AS ci, r.check_out::text AS co, r.nights, r.booked_on::text AS bo,
             r.property_id, p.display_name, p.photo_url, v.components, v.expected_payout_minor,
+            (SELECT collected_by FROM stay_collection sc WHERE sc.tenant_id=r.tenant_id AND sc.reservation_id=r.id) AS collected_by,
             (SELECT operating_model FROM management_agreement m WHERE m.tenant_id=r.tenant_id AND m.property_id=r.property_id
                AND m.valid_from <= r.check_in AND (m.valid_to IS NULL OR m.valid_to > r.check_in)) AS model
        FROM reservation r JOIN property p ON p.tenant_id=r.tenant_id AND p.id=r.property_id
@@ -51,10 +54,16 @@ export async function stayMoney(
       reservationId: r.id, propertyId: r.property_id, home: r.display_name, photoUrl: r.photo_url, model: r.model,
       channel: r.channel, code: r.confirmation_code, checkIn: r.ci, checkOut: r.co, nights: r.nights ?? 0,
       payout, taxes, deposit, ownerGross: 0n, channelFeeOwner: 0n, commission: 0n, ownerNet: 0n, luminaNet: 0n, rateBps: null, issue: null, owners: [],
-      commissionBase: 0n, lessChargeSections: [], cleaningCostPerStay: null,
+      commissionBase: 0n, lessChargeSections: [], cleaningCostPerStay: null, ownerCollected: false,
     };
     if (r.model === "ARBITRAGE") { out.push({ ...base, luminaNet: payout - taxes }); continue; }
     if (r.model === "EXCLUDED") continue;
+    if (r.collected_by === "OWNER") {
+      // Not Lumina's money: no payout to trust, no commission (until the person says otherwise), nothing owed.
+      const gross = Object.entries(comps).filter(([k]) => !k.startsWith("ota_resolution")).reduce((a, [, v]) => a + v, 0n);
+      out.push({ ...base, payout: 0n, taxes: 0n, ownerGross: gross, ownerCollected: true });
+      continue;
+    }
     if (!r.model) { out.push({ ...base, issue: "Home not set up yet" }); continue; }
     const t = await termsForReservation(tx, tenantId, { propertyId: r.property_id, checkIn: r.ci, bookedOn: r.bo });
     if (!t) { out.push({ ...base, issue: "No commission set for this stay" }); continue; }

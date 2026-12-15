@@ -199,3 +199,19 @@ export async function postAllStatementCommissions(tx: Tx, tenantId: string, lega
   for (const r of rows) if ((await postStatementCommission(tx, tenantId, legalEntityId, r.property_id, r.mk) as any).status !== "no_change") changed++;
   return { statements: rows.length, changed };
 }
+
+/** Records who the guest paid for a stay (OWNER = paid the owner directly, LUMINA = came to Lumina), logged on the month's statement. */
+export async function setStayCollection(tx: Tx, tenantId: string, reservationId: string, collectedBy: "OWNER" | "LUMINA", by: string, note?: string | null) {
+  if (collectedBy !== "OWNER" && collectedBy !== "LUMINA") throw new Error("Pick who the guest paid.");
+  const r = (await tx.query(`SELECT id, property_id, channel, confirmation_code, check_in::text AS ci FROM reservation WHERE tenant_id=$1 AND id=$2`, [tenantId, reservationId])).rows[0];
+  if (!r) throw new Error("That stay wasn't found.");
+  if (/^airbnb/i.test(r.channel)) throw new Error("Airbnb stays are always paid to Lumina.");
+  await tx.query(`INSERT INTO stay_collection (tenant_id, reservation_id, collected_by, note, set_by) VALUES ($1,$2,$3,$4,$5)
+     ON CONFLICT (tenant_id, reservation_id) DO UPDATE SET collected_by=EXCLUDED.collected_by, note=EXCLUDED.note, set_by=EXCLUDED.set_by, set_at=now()`,
+    [tenantId, reservationId, collectedBy, note?.trim().slice(0, 300) || null, by]);
+  const mk = String(r.ci).slice(0, 7);
+  await tx.query(`INSERT INTO owner_statement (tenant_id, property_id, month, created_by) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`, [tenantId, r.property_id, `${mk}-01`, by]);
+  const sid = (await tx.query(`SELECT id FROM owner_statement WHERE tenant_id=$1 AND property_id=$2 AND month=$3`, [tenantId, r.property_id, `${mk}-01`])).rows[0].id;
+  await log(tx, tenantId, sid, collectedBy === "OWNER" ? "marked a stay as paid to the owner directly" : "marked a stay as paid to Lumina", by,
+    { stay: r.confirmation_code ?? r.id, checkIn: r.ci, note: note ?? null });
+}

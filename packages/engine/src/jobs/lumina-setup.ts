@@ -10,6 +10,7 @@ import { recordFinancialAccounts, identifyAirbnbListings } from "../airbnb/impor
 import { applyOperatingModels, checkPropertySetup } from "../identity/operating-model.js";
 import { applyCommissions, applyStatementMethods } from "../identity/terms.js";
 import { sha256 } from "../db/ids.js";
+import { setStayCollection } from "../reports/statements.js";
 import { setBooksStart, moveBooksStart } from "../golive/opening.js";
 import accounts from "../../../../config/lumina-financial-accounts.json" with { type: "json" };
 import models from "../../../../config/lumina-operating-models.json" with { type: "json" };
@@ -55,12 +56,21 @@ export async function applyLuminaSetupOnce(db: pg.Pool, tenantId: string) {
  * statement does. Applied once per version of config/lumina-statement-methods.json, after the homes are set up.
  */
 export async function applyStatementMethodsOnce(db: pg.Pool, tenantId: string) {
-  const sha = sha256(JSON.stringify((methods as any).homes)).toString("hex");
+  const sha = sha256(JSON.stringify({ homes: (methods as any).homes, paid: (methods as any).paidToOwnerDirectly ?? [] })).toString("hex");
   return withTenant(db, tenantId, async (tx) => {
     const le = (await tx.query("SELECT books_start FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [tenantId])).rows[0];
     if (!le?.books_start) return { skipped: "waiting for setup" };
     if ((await tx.query("SELECT 1 FROM seed_applied WHERE tenant_id=$1 AND name='statement-methods' AND sha256=$2", [tenantId, sha])).rows.length) return { skipped: "already applied" };
     const r = await applyStatementMethods(tx, tenantId, (methods as any).homes, "Shariann Carlo (November statements)");
+    const paidToOwner: string[] = [];
+    for (const x of ((methods as any).paidToOwnerDirectly ?? []) as Array<{ home: string; checkIn: string; channel: string; note?: string }>) {
+      const res = (await tx.query(`SELECT r.id FROM reservation r JOIN property p ON p.tenant_id=r.tenant_id AND p.id=r.property_id
+         WHERE r.tenant_id=$1 AND p.display_name=$2 AND r.check_in=$3 AND r.channel=$4 AND r.status='confirmed'`, [tenantId, x.home, x.checkIn, x.channel])).rows;
+      if (res.length !== 1) continue;
+      await setStayCollection(tx, tenantId, res[0].id, "OWNER", "Shariann Carlo", x.note ?? null);
+      paidToOwner.push(`${x.home} ${x.checkIn}`);
+    }
+    (r as any).paidToOwner = paidToOwner;
     await tx.query("INSERT INTO seed_applied (tenant_id, name, sha256, result) VALUES ($1,'statement-methods',$2,$3) ON CONFLICT DO NOTHING", [tenantId, sha, JSON.stringify(r)]);
     return r;
   });
