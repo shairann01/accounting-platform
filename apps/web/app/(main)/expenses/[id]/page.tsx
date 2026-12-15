@@ -10,7 +10,7 @@ import { ReceiptInput } from "@/components/receipt-input";
 
 export const dynamic = "force-dynamic";
 const dollars = (m: bigint | string) => (Number(m) / 100).toFixed(2);
-const STATUS: Record<string, string> = { NEEDS_CODING: "Needs coding", NEEDS_RECEIPT: "Needs a receipt", READY: "Ready to approve", APPROVED: "Approved", VOID: "Voided" };
+const STATUS: Record<string, string> = { NEEDS_CODING: "Needs coding", NEEDS_RECEIPT: "Needs a receipt", READY: "Ready to approve", NEEDS_2ND: "Needs a 2nd approval", APPROVED: "Approved", VOID: "Voided" };
 
 export default async function ExpensePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ msg?: string }> }) {
   const { id } = await params;
@@ -24,7 +24,7 @@ export default async function ExpensePage({ params, searchParams }: { params: Pr
   const rows = Array.from({ length: Math.max(4, lines.length) }, (_, i) => lines[i] ?? null);
   return (<>
     <LedgerHeader eyebrow={<><Link href="/expenses">Expenses</Link> · {STATUS[e.status]}</>} title={`${e.vendor ?? e.merchant} · ${usd(e.amount_minor)}`}
-      sub={<>{shortDay(e.spent_on)} · {PAID_FROM_LABEL[e.paid_from as keyof typeof PAID_FROM_LABEL]}{e.card_last4 ? ` ending ${e.card_last4}` : ""} · added by {e.created_by}{e.approved_by ? ` · approved by ${e.approved_by}` : ""}{e.voided_by ? ` · voided by ${e.voided_by}` : ""}</>} />
+      sub={<>{shortDay(e.spent_on)} · {PAID_FROM_LABEL[e.paid_from as keyof typeof PAID_FROM_LABEL]}{e.card_last4 ? ` ending ${e.card_last4}` : ""}{e.paid_for ? ` (${e.paid_for})` : ""}{e.bill_no ? ` · bill ${e.bill_no}` : ""}{e.due_on ? ` · due ${shortDay(e.due_on)}` : ""} · added by {e.created_by}{e.approved_by ? ` · approved by ${e.approved_by}` : ""}{e.voided_by ? ` · voided by ${e.voided_by}` : ""}</>} />
     <ActionNote msg={sp.msg} />
     {dup && !locked ? <div className="notice warn" style={{ marginBottom: 16 }}>This looks like <Link href={`/expenses/${dup.id}`}>{dup.merchant} on {shortDay(dup.d)} for {usd(dup.amount_minor)}</Link>, which is already here. If it&apos;s the same purchase, void this one.</div> : null}
 
@@ -48,7 +48,8 @@ export default async function ExpensePage({ params, searchParams }: { params: Pr
               <label style={{ display: "grid", gap: 4 }}><span className="soft" style={{ fontSize: 12.5 }}>Category</span>
                 <select name="category" defaultValue={e.category ?? ""} required><option value="" disabled>Choose…</option>{CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
               <label style={{ display: "grid", gap: 4 }}><span className="soft" style={{ fontSize: 12.5 }}>Paid with</span>
-                <select name="paid" defaultValue={e.paid_from}><option value="LUMINA_CARD">Lumina card</option><option value="LUMINA_BANK">Lumina bank</option><option value="PERSONAL">Someone&apos;s own money</option></select></label>
+                <select name="paid" defaultValue={e.paid_from}><option value="LUMINA_CARD">Lumina card</option><option value="LUMINA_BANK">Lumina bank</option><option value="PERSONAL">Lumina owner&apos;s own money</option><option value="TEAM">A teammate&apos;s own money</option><option value="BILL">Vendor bill (not paid yet)</option></select></label>
+              <label style={{ display: "grid", gap: 4 }}><span className="soft" style={{ fontSize: 12.5 }}>Teammate who paid</span><input name="paidfor" defaultValue={e.paid_for ?? ""} placeholder="If their own money" style={{ width: 150 }} /></label>
             </div>
             <div>
               <div className="soft" style={{ fontSize: 12.5, marginBottom: 6 }}>Split it across homes if it was for more than one. Leave the home blank for Lumina&apos;s own costs. Lines must add up to {usd(e.amount_minor)}.</div>
@@ -90,11 +91,12 @@ export default async function ExpensePage({ params, searchParams }: { params: Pr
         </Panel>
 
         <Panel title="Approve">
-          {e.status === "APPROVED" ? <p style={{ margin: 0 }}>Approved by {e.approved_by}. {BigInt(e.billable_minor) ? `${usd(e.billable_minor)} is billed to owners (plus markup).` : "Lumina pays all of it."}</p>
+          {e.status === "APPROVED" ? <><p style={{ margin: 0 }}>Approved by {e.first_approved_by ? `${e.first_approved_by} and ${e.approved_by}` : e.approved_by}. {BigInt(e.billable_minor) ? `${usd(e.billable_minor)} is billed to owners (plus markup).` : "Lumina pays all of it."}</p>
+            {e.paid_from === "BILL" || e.paid_from === "TEAM" ? <p style={{ margin: "8px 0 0" }}>{e.settled_on ? <>Marked paid {shortDay(e.settled_on)}{e.settled_ref ? ` (${e.settled_ref})` : ""} by {e.settled_by}.</> : <>Not paid yet. Mark it paid on <Link href={e.paid_from === "BILL" ? "/bills" : "/reimbursements"}>{e.paid_from === "BILL" ? "Bills" : "Reimbursements"}</Link> once the money has gone out.</>}</p> : null}</>
             : e.status === "VOID" ? <p style={{ margin: 0 }}>Voided by {e.voided_by}.</p>
             : (<form action={approveExpenseAction}><input type="hidden" name="expense" value={e.id} />
-                <button className="btn-dark" type="submit" disabled={e.status !== "READY"}>Approve</button>
-                <p className="soft" style={{ fontSize: 12.5, margin: "8px 0 0" }}>{e.status === "READY" ? "Approving posts it to the books and puts owner-billable lines on owners' statements with your markup." : e.status === "NEEDS_CODING" ? "Save what it was for first." : "Add the receipt first, or say why there isn't one."}</p></form>)}
+                <button className="btn-dark" type="submit" disabled={e.status !== "READY" && e.status !== "NEEDS_2ND"}>{e.status === "NEEDS_2ND" ? "Give the 2nd approval" : "Approve"}</button>
+                <p className="soft" style={{ fontSize: 12.5, margin: "8px 0 0" }}>{e.status === "NEEDS_2ND" ? `${e.first_approved_by} approved it first. It's over the two-person amount, so a different person gives the second approval.` : e.status === "READY" ? "Approving posts it to the books and puts owner-billable lines on owners' statements with your markup." : e.status === "NEEDS_CODING" ? "Save what it was for first." : "Add the receipt first, or say why there isn't one."}</p></form>)}
           {e.status !== "VOID" ? (
             <details style={{ marginTop: 14 }}><summary className="soft" style={{ cursor: "pointer", fontSize: 13 }}>Void this purchase</summary>
               <form action={voidExpenseAction} className="sel-row" style={{ marginTop: 8 }}><input type="hidden" name="expense" value={e.id} />

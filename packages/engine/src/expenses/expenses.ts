@@ -4,7 +4,8 @@
  * (see charges.ts). Nothing here pays anyone, and Guesty is never written to.
  *
  * Status, worked out from the record (never stored):
- *   VOID · APPROVED · NEEDS_CODING (no category, or splits don't add up) · NEEDS_RECEIPT (over $75, no receipt or reason) · READY
+ *   VOID · APPROVED · NEEDS_2ND (one of two approvals given) · NEEDS_CODING (no category, or splits don't add up)
+ *   · NEEDS_RECEIPT (over $75, no receipt or reason) · READY
  */
 import { createHash, randomBytes } from "node:crypto";
 import type { Tx } from "../db/pool.js";
@@ -13,10 +14,11 @@ import { parseCsv, plainNumber, usDate } from "../airbnb/csv.js";
 import { parseDecimalToMinor } from "../money/money.js";
 import cats from "../../../../config/lumina-expense-categories.json" with { type: "json" };
 import { chargeFromSplit, postExpense } from "./charges.js";
+import { needsTwoPeople } from "../payables/approvals.js";
 
-export type PaidFrom = "LUMINA_CARD" | "LUMINA_BANK" | "PERSONAL";
+export type PaidFrom = "LUMINA_CARD" | "LUMINA_BANK" | "PERSONAL" | "BILL" | "TEAM";
 export type Allocation = "BUSINESS" | "PROPERTY" | "MIXED";
-export type ExpenseStatus = "VOID" | "APPROVED" | "NEEDS_CODING" | "NEEDS_RECEIPT" | "READY";
+export type ExpenseStatus = "VOID" | "APPROVED" | "NEEDS_CODING" | "NEEDS_RECEIPT" | "READY" | "NEEDS_2ND";
 export const CATEGORIES: { key: string; label: string; ownerBillable: boolean }[] = cats.categories;
 export const categoryLabel = (k: string | null) => CATEGORIES.find((c) => c.key === k)?.label ?? k ?? "";
 /** Receipts are required above this (the IRS keeps $75 as the usual line for documented business expenses). */
@@ -24,7 +26,8 @@ export const RECEIPT_REQUIRED_OVER = 7500n;
 export const RECEIPT_LINK_DAYS = 14;
 
 export const PAID_FROM_LABEL: Record<PaidFrom, string> = {
-  LUMINA_CARD: "Lumina card (Ramp or other)", LUMINA_BANK: "Lumina bank account", PERSONAL: "Someone's own money",
+  LUMINA_CARD: "Lumina card (Ramp or other)", LUMINA_BANK: "Lumina bank account", PERSONAL: "Lumina owner's own money",
+  BILL: "Vendor bill (not paid yet)", TEAM: "A teammate's own money (pay them back)",
 };
 
 /** "HOMEDEPOT #4471 SAN JOSE" → "HOMEDEPOT SAN JOSE"; rules match on the start of this. */
@@ -62,7 +65,9 @@ export function pickRule(rules: Rule[], merchant: string, cardLast4: string | nu
 }
 
 export interface NewExpense { spentOn: string; merchant: string; amountMinor: bigint; paidFrom: PaidFrom; cardLast4?: string | null; note?: string | null;
-  source?: "MANUAL" | "CARD_FILE" | "RECEIPT_LINK"; sourceRef?: string | null }
+  source?: "MANUAL" | "CARD_FILE" | "RECEIPT_LINK" | "BILL"; sourceRef?: string | null;
+  /** Bills: the vendor's name and invoice number, and when it's due. TEAM: who paid. */
+  vendorName?: string | null; billNo?: string | null; dueOn?: string | null; paidFor?: string | null }
 
 /** Records a purchase and fills in what the rules know. Returns null if that card-file line was already added. */
 export async function addExpense(tx: Tx, tenantId: string, e: NewExpense, by: string): Promise<{ id: string; ruled: boolean; duplicateOf: string | null } | null> {
@@ -71,6 +76,15 @@ export async function addExpense(tx: Tx, tenantId: string, e: NewExpense, by: st
   if (!/^\d{4}-\d{2}-\d{2}$/.test(e.spentOn)) throw new Error("Add the date, like 2026-12-05.");
   if (!e.amountMinor) throw new Error("Add the amount.");
   if (e.cardLast4 && !/^\d{4}$/.test(e.cardLast4)) throw new Error("Card last 4 is four digits.");
+  if (e.dueOn && !/^\d{4}-\d{2}-\d{2}$/.test(e.dueOn)) throw new Error("Add the due date, like 2026-12-20.");
+  const paidFor = e.paidFor?.replace(/\s+/g, " ").trim().slice(0, 80) || null;
+  if (e.paidFrom === "TEAM" && !paidFor) throw new Error("Say who paid, so they can be paid back.");
+  const billNo = e.billNo?.trim().slice(0, 60) || null;
+  const namedVendor = e.vendorName?.trim() ? await ensureVendor(tx, tenantId, e.vendorName, by) : null;
+  if (billNo && namedVendor) {
+    const same = (await tx.query(`SELECT id FROM expense WHERE tenant_id=$1 AND vendor_id=$2 AND bill_no=$3 AND voided_at IS NULL`, [tenantId, namedVendor, billNo])).rows[0];
+    if (same) throw new Error(`Bill ${billNo} from this vendor is already in. Open it from Bills instead of adding it again.`);
+  }
   const { merchant: rule, card } = pickRule(await activeRules(tx, tenantId), merchant, e.cardLast4 ?? null);
   const property = rule?.property_id ?? card?.property_id ?? null;
   const category = rule?.category ?? card?.category ?? null;
@@ -78,11 +92,12 @@ export async function addExpense(tx: Tx, tenantId: string, e: NewExpense, by: st
     `SELECT id FROM expense WHERE tenant_id=$1 AND voided_at IS NULL AND amount_minor=$2 AND abs(spent_on - $3::date) <= 1 AND upper(merchant)=upper($4) LIMIT 1`,
     [tenantId, e.amountMinor.toString(), e.spentOn, merchant])).rows[0]?.id ?? null;
   const r = await tx.query(
-    `INSERT INTO expense (tenant_id, source, source_ref, spent_on, merchant, amount_minor, paid_from, card_last4, vendor_id, category, allocation, note, rule_id, duplicate_of, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT DO NOTHING RETURNING id`,
+    `INSERT INTO expense (tenant_id, source, source_ref, spent_on, merchant, amount_minor, paid_from, card_last4, vendor_id, category, allocation, note, rule_id, duplicate_of, created_by,
+                          bill_no, due_on, paid_for)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) ON CONFLICT DO NOTHING RETURNING id`,
     [tenantId, e.source ?? "MANUAL", e.sourceRef ?? null, e.spentOn, merchant, e.amountMinor.toString(), e.paidFrom, e.cardLast4 ?? null,
-      rule?.vendor_id ?? null, category, property ? "PROPERTY" : category ? "BUSINESS" : null, e.note?.slice(0, 300) ?? null,
-      rule?.id ?? card?.id ?? null, dup, by]);
+      namedVendor ?? rule?.vendor_id ?? null, category, property ? "PROPERTY" : category ? "BUSINESS" : null, e.note?.slice(0, 300) ?? null,
+      rule?.id ?? card?.id ?? null, dup, by, billNo, e.dueOn || null, e.paidFrom === "TEAM" ? paidFor : null]);
   if (!r.rowCount) return null;
   const id = r.rows[0].id as string;
   if (property || category) {
@@ -94,7 +109,7 @@ export async function addExpense(tx: Tx, tenantId: string, e: NewExpense, by: st
 }
 
 export interface SplitIn { propertyId: string | null; amountMinor: bigint; ownerBillable: boolean; workOrderId?: string | null; note?: string | null }
-export interface CodeIn { vendorName: string; category: string; splits: SplitIn[]; note?: string | null; paidFrom?: PaidFrom; remember?: boolean }
+export interface CodeIn { vendorName: string; category: string; splits: SplitIn[]; note?: string | null; paidFrom?: PaidFrom; remember?: boolean; paidFor?: string | null }
 
 /** Says what an expense was and how it splits across homes. Optionally learns a rule for this merchant. */
 export async function codeExpense(tx: Tx, tenantId: string, expenseId: string, c: CodeIn, by: string): Promise<{ ruleId: string | null; matchText: string }> {
@@ -123,8 +138,14 @@ export async function codeExpense(tx: Tx, tenantId: string, expenseId: string, c
     await tx.query(`INSERT INTO expense_split (tenant_id, expense_id, line_no, property_id, amount_minor, owner_billable, work_order_id, note) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
       [tenantId, expenseId, ++n, s.propertyId, s.amountMinor.toString(), s.ownerBillable, s.workOrderId ?? null, s.note?.slice(0, 200) ?? null]);
   }
-  await tx.query(`UPDATE expense SET vendor_id=$3, category=$4, allocation=$5, note=coalesce($6, note), paid_from=coalesce($7, paid_from) WHERE tenant_id=$1 AND id=$2`,
-    [tenantId, expenseId, vendorId, c.category, allocation, c.note?.slice(0, 300) || null, c.paidFrom ?? null]);
+  const paidFor = c.paidFor?.replace(/\s+/g, " ").trim().slice(0, 80) || null;
+  if (c.paidFrom === "TEAM" && !paidFor && !(await tx.query(`SELECT paid_for FROM expense WHERE tenant_id=$1 AND id=$2`, [tenantId, expenseId])).rows[0]?.paid_for)
+    throw new Error("Say which teammate paid, so they can be paid back.");
+  // Any change to the coding takes back a first approval: the second person must see what is actually being approved.
+  await tx.query(`UPDATE expense SET vendor_id=$3, category=$4, allocation=$5, note=coalesce($6, note), paid_from=coalesce($7, paid_from),
+                    paid_for=CASE WHEN coalesce($7, paid_from)='TEAM' THEN coalesce($8, paid_for) ELSE NULL END, first_approved_by=NULL, first_approved_at=NULL
+                  WHERE tenant_id=$1 AND id=$2`,
+    [tenantId, expenseId, vendorId, c.category, allocation, c.note?.slice(0, 300) || null, c.paidFrom ?? null, paidFor]);
   const key = merchantKey(e.merchant);
   let ruleId: string | null = null;
   if (c.remember && key) {
@@ -221,9 +242,10 @@ export async function submitReceiptLink(tx: Tx, tenantId: string, token: string,
     WHERE tenant_id=$1 AND id=$2`, [tenantId, e.id, note ? `${who}: ${note}` : null]);
 }
 
-export function statusOf(e: { voided_at: unknown; approved_at: unknown; category: string | null; split_total: string | bigint | null; amount_minor: string | bigint; has_receipt: boolean; no_receipt_reason: string | null }): ExpenseStatus {
+export function statusOf(e: { voided_at: unknown; approved_at: unknown; first_approved_at?: unknown; category: string | null; split_total: string | bigint | null; amount_minor: string | bigint; has_receipt: boolean; no_receipt_reason: string | null }): ExpenseStatus {
   if (e.voided_at) return "VOID";
   if (e.approved_at) return "APPROVED";
+  if (e.first_approved_at) return "NEEDS_2ND";
   if (!e.category || e.split_total == null || BigInt(e.split_total) !== BigInt(e.amount_minor)) return "NEEDS_CODING";
   const amt = BigInt(e.amount_minor);
   if ((amt < 0n ? -amt : amt) > RECEIPT_REQUIRED_OVER && !e.has_receipt && !e.no_receipt_reason) return "NEEDS_RECEIPT";
@@ -232,7 +254,8 @@ export function statusOf(e: { voided_at: unknown; approved_at: unknown; category
 
 export const EXPENSE_COLS = `e.id, e.source, e.spent_on::text AS spent_on, e.merchant, e.amount_minor, e.paid_from, e.card_last4, e.category, e.allocation, e.note,
   e.receipt_id, e.receipt_id IS NOT NULL AS has_receipt, e.no_receipt_reason, e.duplicate_of, e.rule_id, e.created_by, e.created_at, e.approved_by, e.approved_at,
-  e.voided_by, e.voided_at, v.name AS vendor,
+  e.voided_by, e.voided_at, v.name AS vendor, e.bill_no, e.due_on::text AS due_on, e.paid_for, e.first_approved_by, e.first_approved_at,
+  e.settled_on::text AS settled_on, e.settled_ref, e.settled_by,
   (SELECT sum(s.amount_minor) FROM expense_split s WHERE s.tenant_id=e.tenant_id AND s.expense_id=e.id) AS split_total,
   (SELECT string_agg(DISTINCT p.display_name, ', ') FROM expense_split s JOIN property p ON p.tenant_id=s.tenant_id AND p.id=s.property_id WHERE s.tenant_id=e.tenant_id AND s.expense_id=e.id) AS homes,
   (SELECT coalesce(sum(s.amount_minor) FILTER (WHERE s.owner_billable), 0) FROM expense_split s WHERE s.tenant_id=e.tenant_id AND s.expense_id=e.id) AS billable_minor`;
@@ -262,10 +285,16 @@ export async function getExpense(tx: Tx, tenantId: string, id: string) {
  * Approves a fully coded expense: posts it to the operating book, and bills each owner-billable line that isn't part
  * of a work order (work orders bill their materials when the work order is posted).
  */
-export async function approveExpense(tx: Tx, tenantId: string, legalEntityId: string, id: string, by: string): Promise<{ charges: number }> {
+export async function approveExpense(tx: Tx, tenantId: string, legalEntityId: string, id: string, by: string): Promise<{ charges: number; waiting?: boolean }> {
   const e = await getExpense(tx, tenantId, id);
   if (!e) throw new Error("Expense not found.");
   if (e.status === "APPROVED") return { charges: 0 };
+  if (e.status === "NEEDS_2ND") {
+    if (e.first_approved_by === by) throw new Error("A different person has to give the second approval.");
+  } else if (e.status === "READY" && (await needsTwoPeople(tx, tenantId, BigInt(e.amount_minor)))) {
+    await tx.query(`UPDATE expense SET first_approved_by=$3, first_approved_at=now() WHERE tenant_id=$1 AND id=$2`, [tenantId, id, by]);
+    return { charges: 0, waiting: true };
+  }
   if (e.status === "VOID") throw new Error("This expense was voided.");
   if (e.status === "NEEDS_CODING") throw new Error("Pick a category and make the lines add up first.");
   if (e.status === "NEEDS_RECEIPT") throw new Error("Add the receipt, or say why there isn't one, first.");
@@ -279,7 +308,9 @@ export async function approveExpense(tx: Tx, tenantId: string, legalEntityId: st
 /** Voids an expense and every owner charge it made (their postings are reversed). */
 export async function voidExpense(tx: Tx, tenantId: string, legalEntityId: string, id: string, reason: string, by: string) {
   const { voidCharge } = await import("./charges.js");
-  const r = await tx.query(`UPDATE expense SET voided_at=now(), voided_by=$3, receipt_token_hash=NULL WHERE tenant_id=$1 AND id=$2 AND voided_at IS NULL RETURNING id`, [tenantId, id, by]);
+  const paid = (await tx.query(`SELECT settled_on FROM expense WHERE tenant_id=$1 AND id=$2`, [tenantId, id])).rows[0]?.settled_on;
+  if (paid) throw new Error("This was already marked paid. Undo the payment first, then void it.");
+  const r = await tx.query(`UPDATE expense SET voided_at=now(), voided_by=$3, receipt_token_hash=NULL, first_approved_by=NULL, first_approved_at=NULL WHERE tenant_id=$1 AND id=$2 AND voided_at IS NULL RETURNING id`, [tenantId, id, by]);
   if (!r.rowCount) return;
   const ch = (await tx.query(`SELECT id FROM owner_charge WHERE tenant_id=$1 AND source_type='EXPENSE_SPLIT' AND source_id=$2 AND voided_at IS NULL`, [tenantId, id])).rows;
   for (const c of ch) await voidCharge(tx, tenantId, legalEntityId, c.id, reason || "Expense voided", by);

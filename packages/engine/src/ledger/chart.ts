@@ -44,6 +44,7 @@ export const OPERATING_ACCOUNTS: AccountDef[] = [
   { code: "O1600", name: "Lease Security Deposits Paid (arbitrage)", type: "ASSET" },
   { code: "O2000", name: "Accounts Payable", type: "LIABILITY" },
   { code: "O2010", name: "Card Payable – Ramp / other cards", type: "LIABILITY" },
+  { code: "O2020", name: "Reimbursements Owed to Team", type: "LIABILITY" },
   { code: "O2050", name: "Deferred Rental Revenue (arbitrage)", type: "LIABILITY", requiresDims: ["reservation"] },
   { code: "O2060", name: "Guest Security Deposits Held (arbitrage)", type: "LIABILITY" },
   { code: "O2200", name: "Occupancy Taxes Payable (arbitrage)", type: "LIABILITY" },

@@ -23,7 +23,7 @@ const dollars = (v: FormDataEntryValue | null): bigint => {
   if (!/^-?\d+(\.\d{1,2})?$/.test(s)) throw new Error(`"${String(v)}" isn't an amount. Use numbers like 86.40.`);
   return parseDecimalToMinor(s, "USD").amountMinor;
 };
-const PAID: PaidFrom[] = ["LUMINA_CARD", "LUMINA_BANK", "PERSONAL"];
+const PAID: PaidFrom[] = ["LUMINA_CARD", "LUMINA_BANK", "PERSONAL", "TEAM", "BILL"];
 const paid = (v: FormDataEntryValue | null): PaidFrom => (PAID.includes(String(v) as PaidFrom) ? (String(v) as PaidFrom) : "LUMINA_CARD");
 const go = (path: string, msg: string): never => {
   const [base, hash] = path.split("#");
@@ -43,7 +43,7 @@ export async function addExpenseAction(fd: FormData) {
   try {
     const got = await inTenant((tx, t) => addExpense(tx, t, {
       spentOn: text(fd.get("date"), 10), merchant: text(fd.get("merchant"), 120), amountMinor: dollars(fd.get("amount")), paidFrom: paid(fd.get("paid")),
-      cardLast4: text(fd.get("card"), 4) || null, note: text(fd.get("note"), 300) || null }, by));
+      cardLast4: text(fd.get("card"), 4) || null, note: text(fd.get("note"), 300) || null, paidFor: text(fd.get("paidfor"), 80) || null }, by));
     id = got?.id ?? null;
     msg = got?.duplicateOf ? "ok:Added. It looks like a purchase that's already here (same place, amount and day), so check it isn't a duplicate." : got?.ruled ? "ok:Added, and filled in from a rule." : "ok:Added. Now say what it was for.";
   } catch (e) { msg = errMsg(e); }
@@ -78,7 +78,7 @@ export async function codeExpenseAction(fd: FormData) {
         workOrderId: maybeUuid(fd.get(`wo${i}`)), note: text(fd.get(`note${i}`), 200) || null });
     }
     const r = await inTenant((tx, t) => codeExpense(tx, t, id, { vendorName: text(fd.get("vendor"), 80), category: String(fd.get("category") ?? ""), splits,
-      note: text(fd.get("note"), 300) || null, paidFrom: paid(fd.get("paid")), remember: fd.get("remember") === "on" }, by));
+      note: text(fd.get("note"), 300) || null, paidFrom: paid(fd.get("paid")), remember: fd.get("remember") === "on", paidFor: text(fd.get("paidfor"), 80) || null }, by));
     msg = r.ruleId ? `ok:Saved. Ledger will fill in purchases at "${r.matchText}" the same way from now on.` : "ok:Saved.";
   } catch (e) { msg = errMsg(e); }
   refresh();
@@ -119,7 +119,7 @@ export async function approveExpenseAction(fd: FormData) {
   let msg: string;
   try {
     const r = await inTenant(async (tx, t) => approveExpense(tx, t, (await entity(tx, t)).le, id, by));
-    msg = r.charges ? `ok:Approved, and billed to the owner (${r.charges} line${r.charges > 1 ? "s" : ""}). It's on their statement.` : "ok:Approved.";
+    msg = r.waiting ? "ok:First approval saved. It's over the two-person amount, so someone else needs to approve it too before it's booked." : r.charges ? `ok:Approved, and billed to the owner (${r.charges} line${r.charges > 1 ? "s" : ""}). It's on their statement.` : "ok:Approved.";
   } catch (e) { msg = errMsg(e); }
   refresh();
   go(back, msg);
@@ -128,13 +128,13 @@ export async function approveExpenseAction(fd: FormData) {
 export async function approveReadyAction(fd: FormData) {
   const by = await signedInName();
   const ids = fd.getAll("ids").map((v) => uuid(v));
-  let ok = 0, charged = 0; const fails: string[] = [];
+  let ok = 0, charged = 0, waiting = 0; const fails: string[] = [];
   for (const id of ids) {
-    try { const r = await inTenant(async (tx, t) => approveExpense(tx, t, (await entity(tx, t)).le, id, by)); ok++; charged += r.charges; }
+    try { const r = await inTenant(async (tx, t) => approveExpense(tx, t, (await entity(tx, t)).le, id, by)); if (r.waiting) waiting++; else ok++; charged += r.charges; }
     catch (e: any) { fails.push(String(e?.message ?? e)); }
   }
   refresh();
-  go("/expenses?tab=ready", fails.length ? `err:Approved ${ok}; ${fails.length} couldn't be: ${fails[0]}` : `ok:Approved ${ok}${charged ? `, ${charged} line${charged > 1 ? "s" : ""} billed to owners` : ""}.`);
+  go("/expenses?tab=ready", fails.length ? `err:Approved ${ok}; ${fails.length} couldn't be: ${fails[0]}` : `ok:Approved ${ok}${charged ? `, ${charged} line${charged > 1 ? "s" : ""} billed to owners` : ""}.${waiting ? ` ${waiting} over the two-person amount now need a second person.` : ""}`);
 }
 
 export async function voidExpenseAction(fd: FormData) {

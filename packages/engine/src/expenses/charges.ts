@@ -2,6 +2,8 @@
  * Owner charges (what owners are billed for), work orders, markups, and the ledger postings for spending.
  *
  *   Expense approved (operating book)      Dr O6200 property/business cost (per line) · Cr O2010 card / O1000 bank / O3000 own money
+ *                                           / O2000 vendor bill / O2020 owed back to a teammate
+ *   Bill paid / teammate repaid            Dr O2000 or O2020 · Cr O1000 (stream expense-settled:<id>)
  *   Owner charge, managed home (CUSTODIAL)  trust:     Dr T2100 each owner by share, up to what they have in trust · Cr T2300 due to operating
  *                                           operating: Dr O1300 due from trust (+ Dr O1500 advance for any part beyond their trust money)
  *                                                      · Cr O6200 cost recovered · Cr O4200 markup · Cr O4210 labor
@@ -19,9 +21,10 @@ export const EXPENSE_RULE = "expense@1";
 export const CHARGE_RULE = "owner-charge@1";
 const T = (account: string, amountMinor: bigint, dims: Partial<LineSpec> = {}): LineSpec => ({ book: "TRUST", account, amountMinor, ...dims });
 const O = (account: string, amountMinor: bigint, dims: Partial<LineSpec> = {}): LineSpec => ({ book: "OPERATING", account, amountMinor, ...dims });
-const CREDIT_FOR: Record<string, string> = { LUMINA_CARD: "O2010", LUMINA_BANK: "O1000", PERSONAL: "O3000" };
+const CREDIT_FOR: Record<string, string> = { LUMINA_CARD: "O2010", LUMINA_BANK: "O1000", PERSONAL: "O3000", BILL: "O2000", TEAM: "O2020" };
+export const OWED_ACCOUNT: Record<string, string> = { BILL: "O2000", TEAM: "O2020" };
 
-async function booksStart(tx: Tx, tenantId: string, legalEntityId: string): Promise<string | null> {
+export async function booksStart(tx: Tx, tenantId: string, legalEntityId: string): Promise<string | null> {
   return (await tx.query("SELECT books_start::text AS d FROM legal_entity WHERE tenant_id=$1 AND id=$2", [tenantId, legalEntityId])).rows[0]?.d ?? null;
 }
 
@@ -44,6 +47,7 @@ export async function postExpense(tx: Tx, tenantId: string, legalEntityId: strin
     let total = 0n;
     for (const s of splits) { const a = BigInt(s.amount_minor); total += a; lines.push(O("O6200", a, { propertyId: s.property_id })); }
     lines.push(O(CREDIT_FOR[e.paid_from] ?? "O2010", -total));
+    if (e.paid_from === "TEAM") await ensureOperatingAccount(tx, tenantId, legalEntityId, "O2020", "Reimbursements Owed to Team", "LIABILITY");
   }
   await postDesiredState(tx, tenantId, {
     legalEntityId, type: "E-1 ExpenseRecorded", naturalDate: e.d, subjectType: "expense", subjectId: expenseId, inputs: { expense: expenseId, voided: !!e.voided_at },

@@ -1,0 +1,2 @@
+export const RUN_STAGE: Record<string, { label: string; cls: string }> = { DRAFT: { label: "Draft", cls: "" }, NEEDS_2ND: { label: "Needs 2nd approval", cls: "trust" }, TO_PAY: { label: "Approved, to pay", cls: "warn" }, PAID: { label: "Paid", cls: "ok" }, VOID: { label: "Voided", cls: "" } };
+export const INVOICE_STAGE: Record<string, { label: string; cls: string }> = { DRAFT: { label: "Not sent", cls: "trust" }, SENT: { label: "Sent, unpaid", cls: "warn" }, PAID: { label: "Paid", cls: "ok" }, VOID: { label: "Voided", cls: "" } };

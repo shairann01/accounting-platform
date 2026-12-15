@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   NEEDS_CODING: { label: "Needs coding", cls: "warn" }, NEEDS_RECEIPT: { label: "Needs receipt", cls: "warn" },
-  READY: { label: "Ready to approve", cls: "trust" }, APPROVED: { label: "Approved", cls: "ok" }, VOID: { label: "Voided", cls: "" },
+  READY: { label: "Ready to approve", cls: "trust" }, NEEDS_2ND: { label: "Needs 2nd approval", cls: "trust" }, APPROVED: { label: "Approved", cls: "ok" }, VOID: { label: "Voided", cls: "" },
 };
 const TABS = [["todo", "To do"], ["ready", "Ready to approve"], ["approved", "Approved"], ["all", "All"], ["rules", "Rules"]] as const;
 
@@ -22,10 +22,10 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
   const tab = (TABS.find(([k]) => k === sp.tab)?.[0] ?? "todo") as string;
   const q = (sp.q ?? "").trim().toLowerCase();
   const by = (s: string[]) => d.rows.filter((r: any) => s.includes(r.status));
-  const counts = { todo: by(["NEEDS_CODING", "NEEDS_RECEIPT"]).length, ready: by(["READY"]).length, approved: by(["APPROVED"]).length, all: d.rows.length, rules: d.rules.length };
+  const counts = { todo: by(["NEEDS_CODING", "NEEDS_RECEIPT"]).length, ready: by(["READY", "NEEDS_2ND"]).length, approved: by(["APPROVED"]).length, all: d.rows.length, rules: d.rules.length };
   const monthStart = new Date().toISOString().slice(0, 7) + "-01";
   const billedMonth = d.rows.filter((r: any) => r.status === "APPROVED" && r.spent_on >= monthStart).reduce((a: bigint, r: any) => a + BigInt(r.billable_minor), 0n);
-  let rows = tab === "todo" ? by(["NEEDS_CODING", "NEEDS_RECEIPT"]) : tab === "ready" ? by(["READY"]) : tab === "approved" ? by(["APPROVED"]) : d.rows;
+  let rows = tab === "todo" ? by(["NEEDS_CODING", "NEEDS_RECEIPT"]) : tab === "ready" ? by(["READY", "NEEDS_2ND"]) : tab === "approved" ? by(["APPROVED"]) : d.rows;
   if (q) rows = rows.filter((r: any) => `${r.merchant} ${r.vendor ?? ""} ${r.homes ?? ""} ${categoryLabel(r.category)} ${r.note ?? ""}`.toLowerCase().includes(q));
   const today = new Date().toISOString().slice(0, 10);
   return (<>
@@ -96,13 +96,14 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
             <input name="amount" placeholder="$ amount" required aria-label="Amount" inputMode="decimal" style={{ width: 110 }} />
           </div>
           <div className="sel-row">
-            <select name="paid" defaultValue="LUMINA_CARD" aria-label="Paid with"><option value="LUMINA_CARD">Lumina card (Ramp or other)</option><option value="LUMINA_BANK">Lumina bank account</option><option value="PERSONAL">Someone&apos;s own money</option></select>
+            <select name="paid" defaultValue="LUMINA_CARD" aria-label="Paid with"><option value="LUMINA_CARD">Lumina card (Ramp or other)</option><option value="LUMINA_BANK">Lumina bank account</option><option value="PERSONAL">Lumina owner&apos;s own money</option><option value="TEAM">A teammate&apos;s own money</option></select>
+            <input name="paidfor" placeholder="Teammate who paid" aria-label="Teammate who paid (if their own money)" style={{ width: 150 }} />
             <input name="card" placeholder="Card last 4" pattern="[0-9]{4}" aria-label="Card last 4" style={{ width: 110 }} />
             <input name="note" placeholder="Note (optional)" aria-label="Note" style={{ flex: 1, minWidth: 140 }} />
           </div>
           <div><button className="btn-dark" type="submit">Add</button></div>
         </form>
-        <p className="soft" style={{ fontSize: 12.5, margin: "10px 0 0" }}>Paid from the trust account? Those come in with the bank lines and are sorted on the <Link href="/books#sort">Ledger</Link> page instead.</p>
+        <p className="soft" style={{ fontSize: 12.5, margin: "10px 0 0" }}>A vendor sent an invoice? Add it on <Link href="/bills">Bills</Link>. A teammate paid? Pick &quot;A teammate&apos;s own money&quot; and they show on <Link href="/reimbursements">Reimbursements</Link>. Paid from the trust account? Those come in with the bank lines and are sorted on the <Link href="/books#sort">Ledger</Link> page instead.</p>
       </Panel>
       <Panel title="Bring in a card's purchases">
         <form action={importCardFileAction} style={{ display: "grid", gap: 10 }}>
