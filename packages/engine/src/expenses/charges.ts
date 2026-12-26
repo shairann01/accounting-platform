@@ -16,6 +16,7 @@ import { postDesiredState, postedStreamLines, type LineSpec } from "../ledger/po
 import { allocate, applyBps, formatMinor } from "../money/money.js";
 import { matchText } from "../bank/rules.js";
 import { newId } from "../db/ids.js";
+import { ownerAvailable } from "../ledger/owner-guard.js";
 
 export const EXPENSE_RULE = "expense@1";
 export const CHARGE_RULE = "owner-charge@1";
@@ -118,7 +119,9 @@ export async function postCharge(tx: Tx, tenantId: string, legalEntityId: string
           `SELECT coalesce(sum(l.amount_minor),0) AS b FROM journal_line l JOIN account a ON a.tenant_id=l.tenant_id AND a.id=l.account_id
             WHERE l.tenant_id=$1 AND a.code='T2100' AND l.party_id=$2 AND l.property_id=$3`, [tenantId, p.key, c.property_id])).rows[0].b);
         const own = mine.filter((l) => l.account === "T2100" && l.partyId === p.key).reduce((a, l) => a + l.amountMinor, 0n);
-        const available = -(bal - own) > 0n ? -(bal - own) : 0n;
+        const atHome = -(bal - own) > 0n ? -(bal - own) : 0n;
+        const overall = await ownerAvailable(tx, tenantId, p.key, { streamKey: `owner-charge:${chargeId}` });
+        const available = atHome < overall ? atHome : overall;
         const t = p.amountMinor < available ? p.amountMinor : available;
         if (t) lines.push(T("T2100", t, { partyId: p.key, propertyId: c.property_id }));
         if (p.amountMinor - t) lines.push(O("O1500", p.amountMinor - t, { partyId: p.key }));

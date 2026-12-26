@@ -11,7 +11,7 @@
 import type { Tx } from "../db/pool.js";
 
 export type Treatment =
-  | "OWNER_PAYMENT" | "HOME_EXPENSE" | "LUMINA_TAKEN" | "TAX_PAYMENT" | "DEPOSIT_REFUND"
+  | "OWNER_PAYMENT" | "HOME_EXPENSE" | "LUMINA_TAKEN" | "TAX_PAYMENT" | "DEPOSIT_REFUND" | "GUEST_REFUND"
   | "BOOKING_MONEY" | "OWNER_FUNDS_IN" | "LUMINA_IN";
 
 export const TREATMENTS: Record<Treatment, { dir: "IN" | "OUT"; label: string; needs: "party" | "property" | null }> = {
@@ -20,6 +20,7 @@ export const TREATMENTS: Record<Treatment, { dir: "IN" | "OUT"; label: string; n
   LUMINA_TAKEN: { dir: "OUT", label: "Lumina's own money taken out (fees or moved to Lumina)", needs: null },
   TAX_PAYMENT: { dir: "OUT", label: "Lodging tax paid", needs: null },
   DEPOSIT_REFUND: { dir: "OUT", label: "Guest security deposit refunded", needs: null },
+  GUEST_REFUND: { dir: "OUT", label: "Guest refund or chargeback taken back (Stripe, Vrbo, direct)", needs: null },
   BOOKING_MONEY: { dir: "IN", label: "Booking money (Stripe, Vrbo, direct bookings)", needs: null },
   OWNER_FUNDS_IN: { dir: "IN", label: "Money from an owner for their home", needs: "property" },
   LUMINA_IN: { dir: "IN", label: "Lumina putting its own money in", needs: null },

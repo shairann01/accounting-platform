@@ -23,25 +23,27 @@ export interface StayMoney {
   ownerCollected: boolean;
   /** Why the split couldn't be worked out, in plain words (no terms, payout doesn't add up). */
   issue: string | null;
+  /** The booking was cancelled; only returned when asked for (includeCanceled). */
+  canceled?: boolean;
   owners: Array<{ partyId: string; name: string; shareBps: number; amount: bigint }>;
 }
 
 /** Confirmed stays checking out in [from, to), with each one's owner/Lumina split. */
 export async function stayMoney(
-  tx: Tx, tenantId: string, from: string, to: string, opts: { propertyId?: string; reservationIds?: string[] } = {},
+  tx: Tx, tenantId: string, from: string, to: string, opts: { propertyId?: string; reservationIds?: string[]; includeCanceled?: boolean } = {},
 ): Promise<StayMoney[]> {
   const propertyId = opts.propertyId;
   const rows = (await tx.query(
-    `SELECT r.id, r.confirmation_code, r.channel, r.check_in::text AS ci, r.check_out::text AS co, r.nights, r.booked_on::text AS bo,
+    `SELECT r.id, r.confirmation_code, r.channel, r.check_in::text AS ci, r.check_out::text AS co, r.nights, r.booked_on::text AS bo, r.status,
             r.property_id, p.display_name, p.photo_url, v.components, v.expected_payout_minor,
             (SELECT collected_by FROM stay_collection sc WHERE sc.tenant_id=r.tenant_id AND sc.reservation_id=r.id) AS collected_by,
             (SELECT operating_model FROM management_agreement m WHERE m.tenant_id=r.tenant_id AND m.property_id=r.property_id
                AND m.valid_from <= r.check_in AND (m.valid_to IS NULL OR m.valid_to > r.check_in)) AS model
        FROM reservation r JOIN property p ON p.tenant_id=r.tenant_id AND p.id=r.property_id
        JOIN reservation_version v ON v.tenant_id=r.tenant_id AND v.reservation_id=r.id AND v.version=r.current_version
-      WHERE r.tenant_id=$1 AND r.status='confirmed' AND r.check_out >= $2 AND r.check_out < $3 AND ($4::uuid IS NULL OR r.property_id=$4)
+      WHERE r.tenant_id=$1 AND (r.status='confirmed' OR ($6 AND r.status IN ('canceled','cancelled'))) AND r.check_out >= $2 AND r.check_out < $3 AND ($4::uuid IS NULL OR r.property_id=$4)
         AND ($5::uuid[] IS NULL OR r.id = ANY($5::uuid[]))
-      ORDER BY r.check_out, r.id`, [tenantId, from, to, propertyId ?? null, opts.reservationIds ?? null])).rows;
+      ORDER BY r.check_out, r.id`, [tenantId, from, to, propertyId ?? null, opts.reservationIds ?? null, !!opts.includeCanceled])).rows;
   const out: StayMoney[] = [];
   for (const r of rows) {
     const c = r.components ?? {};
@@ -55,6 +57,7 @@ export async function stayMoney(
       channel: r.channel, code: r.confirmation_code, checkIn: r.ci, checkOut: r.co, nights: r.nights ?? 0,
       payout, taxes, deposit, ownerGross: 0n, channelFeeOwner: 0n, commission: 0n, ownerNet: 0n, luminaNet: 0n, rateBps: null, issue: null, owners: [],
       commissionBase: 0n, lessChargeSections: [], cleaningCostPerStay: null, ownerCollected: false,
+      ...(r.status === "confirmed" ? {} : { canceled: true }),
     };
     if (r.model === "ARBITRAGE") { out.push({ ...base, luminaNet: payout - taxes }); continue; }
     if (r.model === "EXCLUDED") continue;

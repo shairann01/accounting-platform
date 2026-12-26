@@ -11,16 +11,19 @@
  *  - airbnb_code_ambiguous       MEDIUM  one code matches more than one reservation
  *  - airbnb_amount_differs       LOW     what Airbnb paid for a finished stay differs from Guesty's expected payout
  *  - owner_payouts_not_seen      MEDIUM  a managed home had Airbnb stays but none of its payouts are in the export
- *  - payout_changed_in_export    LOW     a payout we already have came back different in a later export
+ *  - payout_amount_revised       HIGH    a newer export changed the amount or account of a payout already matched to the bank
+ *
+ * A newer export replaces what an older one said about a payout: the old version is archived (ota_payout_revision), every
+ * file version stays in raw_object, and the books post the difference. An older export never overwrites a newer one.
  */
 import type pg from "pg";
 import { withTenant, type Tx } from "../db/pool.js";
 import { newId, sha256, canonicalJson } from "../db/ids.js";
-import { addAlias, openException, operatingModelOn } from "../identity/registry.js";
+import { addAlias, openException, openNewException, operatingModelOn } from "../identity/registry.js";
 import { formatMinor } from "../money/money.js";
 import type { AirbnbPayout, ParsedExport } from "./csv.js";
 
-export const IMPORTER_VERSION = "airbnb-csv-1";
+export const IMPORTER_VERSION = "airbnb-csv-2";
 
 export interface FinancialAccountInput {
   label: string; last4: string; instrument: "CHECKING" | "SAVINGS" | "DEBIT_CARD" | "OTHER";
@@ -43,7 +46,7 @@ export async function recordFinancialAccounts(tx: Tx, tenantId: string, legalEnt
 }
 
 export interface ImportStats {
-  payoutsInFile: number; payoutsNew: number; payoutsAlreadyHad: number; payoutsNotTying: number;
+  payoutsInFile: number; payoutsNew: number; payoutsAlreadyHad: number; payoutsRevised: number; payoutsOlderVersion: number; payoutsNotTying: number;
   lines: number; linesMatched: number; linesUnmatched: number; linesNoCode: number;
   problemsOpened: number;
   byAccount: Record<string, Record<string, string>>; // "purpose last4" → model → total
@@ -99,13 +102,111 @@ export async function identifyAirbnbListings(
   return out;
 }
 
+type Raise = (e: Parameters<typeof openException>[2]) => Promise<void>;
+
+/**
+ * Debit-card payouts have no reference code, so their key comes from their content and a revised one gets a new key.
+ * Same day, amount, fee and card as exactly one payout we have that isn't in this file: it is that payout, revised.
+ */
+async function sameCardPayout(tx: Tx, tenantId: string, p: AirbnbPayout, keysInFile: Set<string>): Promise<AirbnbPayout> {
+  if (p.referenceCode) return p;
+  if ((await tx.query("SELECT 1 FROM ota_payout WHERE tenant_id=$1 AND provider='airbnb' AND payout_key=$2", [tenantId, p.payoutKey])).rowCount) return p;
+  const twins = (await tx.query(
+    `SELECT payout_key AS k FROM ota_payout WHERE tenant_id=$1 AND provider='airbnb' AND reference_code IS NULL AND payout_date=$2 AND paid_out_minor=$3
+        AND fast_pay_fee_minor=$4 AND destination_instrument=$5 AND destination_last4 IS NOT DISTINCT FROM $6 AND NOT (payout_key = ANY($7))`,
+    [tenantId, p.payoutDate, p.paidOutMinor, p.fastPayFeeMinor, p.destination.instrument, p.destination.last4, [...keysInFile]])).rows;
+  if (twins.length !== 1) return p;
+  keysInFile.add(twins[0].k);
+  return { ...p, payoutKey: twins[0].k };
+}
+
+/** Replaces a payout with its newer version. A bank match survives only if the amount and account are the same. */
+async function revisePayout(tx: Tx, tenantId: string, had: { id: string; paid_out_minor: string; financial_account_id: string | null }, rawId: string, p: AirbnbPayout, accountId: string | null, ex: Raise) {
+  await tx.query("SELECT revise_ota_payout($1,$2,$3)", [had.id, rawId, JSON.stringify({
+    payoutDate: p.payoutDate, arrivingDate: p.arrivingDate, currency: p.currency, paidOutMinor: p.paidOutMinor.toString(), fastPayFeeMinor: p.fastPayFeeMinor.toString(),
+    itemsTotalMinor: p.itemsTotalMinor.toString(), ties: p.ties, instrument: p.destination.instrument, last4: p.destination.last4, financialAccountId: accountId })]);
+  await tx.query(
+    `UPDATE exception SET status='RESOLVED', resolved_at=now(), resolution='{"reason":"replaced by a newer Airbnb file"}'
+      WHERE tenant_id=$1 AND status='OPEN' AND subject_type='ota_payout' AND subject_id=$2
+        AND kind IN ('payout_does_not_tie','payout_changed_in_export','owner_money_outside_trust','non_owner_money_in_trust','airbnb_payout_not_in_bank','payout_amount_revised')`, [tenantId, had.id]);
+  if (BigInt(had.paid_out_minor) === p.paidOutMinor && had.financial_account_id === accountId) return;
+  const undone = await tx.query("DELETE FROM payout_bank_match WHERE tenant_id=$1 AND ota_payout_id=$2 RETURNING bank_transaction_id", [tenantId, had.id]);
+  if (undone.rowCount) await ex({ kind: "payout_amount_revised", severity: "HIGH", subjectType: "ota_payout", subjectId: had.id,
+    dedupeKey: `ota_payout:${had.id}:revised:${rawId}`, amountAtRiskMinor: p.paidOutMinor - BigInt(had.paid_out_minor),
+    title: `A newer Airbnb file changed the payout of ${p.payoutDate} from ${formatMinor(BigInt(had.paid_out_minor))} to ${formatMinor(p.paidOutMinor)}${had.financial_account_id !== accountId ? " and the account it went to" : ""}. Its bank match was undone; check the deposit.` });
+}
+
+/** Money of a payout that went to the wrong kind of account, per home. */
+async function flagHomes(tx: Tx, tenantId: string, payoutId: string, ex: Raise) {
+  const rows = (await tx.query(
+    `SELECT l.property_id, l.operating_model AS model, p.display_name AS name, sum(l.amount_minor)::bigint AS total, o.payout_date::text AS d, o.reference_code, o.destination_last4 AS last4, fa.purpose, fa.label, fa.last4 AS acct4
+       FROM ota_payout_line l JOIN ota_payout o ON o.tenant_id=l.tenant_id AND o.id=l.payout_id JOIN property p ON p.tenant_id=l.tenant_id AND p.id=l.property_id
+       LEFT JOIN financial_account fa ON fa.tenant_id=o.tenant_id AND fa.id=o.financial_account_id
+      WHERE l.tenant_id=$1 AND l.payout_id=$2 GROUP BY 1,2,3,5,6,7,8,9,10`, [tenantId, payoutId])).rows;
+  for (const h of rows) {
+    const total = BigInt(h.total);
+    const where = h.acct4 ? `${h.label} (…${h.acct4})` : `an unknown account ending ${h.last4 ?? "?"}`;
+    if (OWNER_MODELS.has(h.model) && h.purpose !== "TRUST") {
+      await ex({ kind: "owner_money_outside_trust", severity: "HIGH", propertyId: h.property_id, subjectType: "ota_payout", subjectId: payoutId,
+        dedupeKey: `ota_payout:${payoutId}:${h.property_id}:outside_trust`, amountAtRiskMinor: total,
+        detail: { payout_date: h.d, reference_code: h.reference_code, account_last4: h.last4 },
+        title: `${h.name} is managed for its owner, but Airbnb paid ${formatMinor(total)} of its money on ${h.d} into ${where}, not the trust account. Move it to the trust account or record why.` });
+    }
+    if (h.purpose === "TRUST" && (h.model === "ARBITRAGE" || h.model === "EXCLUDED")) {
+      await ex({ kind: "non_owner_money_in_trust", severity: "MEDIUM", propertyId: h.property_id, subjectType: "ota_payout", subjectId: payoutId,
+        dedupeKey: `ota_payout:${payoutId}:${h.property_id}:in_trust`, amountAtRiskMinor: total,
+        title: `${h.name} ${h.model === "ARBITRAGE" ? "is Lumina's own rental" : "isn't Lumina's business"}, but Airbnb paid ${formatMinor(total)} of its money on ${h.d} into the trust account. Trust money must stay separate.` });
+    }
+  }
+}
+
+/**
+ * Tries again to place payout items that had no booking or home, and payouts to an account we didn't know, now that
+ * bookings, listings or accounts may have arrived since. Closes the problems this settles. Problems a person has already
+ * dealt with are not raised again.
+ */
+export async function rematchPayoutLines(tx: Tx, tenantId: string): Promise<{ linesMatched: number; accountsFilled: number; problemsOpened: number }> {
+  const out = { linesMatched: 0, accountsFilled: 0, problemsOpened: 0 };
+  const touched = new Set<string>();
+  const lines = (await tx.query(
+    `SELECT l.payout_id, l.line_no, l.confirmation_code, l.listing_title, l.property_id, o.payout_date::text AS d,
+            (SELECT array_agg(r.id::text || '|' || coalesce(r.property_id::text, '')) FROM reservation r
+              WHERE r.tenant_id=l.tenant_id AND r.confirmation_code=l.confirmation_code AND r.channel='airbnb') AS found
+       FROM ota_payout_line l JOIN ota_payout o ON o.tenant_id=l.tenant_id AND o.id=l.payout_id
+      WHERE l.tenant_id=$1 AND l.reservation_id IS NULL AND l.confirmation_code IS NOT NULL ORDER BY l.payout_id, l.line_no`, [tenantId])).rows;
+  for (const l of lines) {
+    let reservationId: string | null = null, propertyId: string | null = null;
+    if (l.found?.length === 1) { const [r, p] = l.found[0].split("|"); reservationId = r; propertyId = p || null; }
+    else if (!l.property_id && l.listing_title) propertyId = await propertyForAirbnbTitle(tx, tenantId, l.listing_title);
+    if (!reservationId && !propertyId) continue;
+    await tx.query("UPDATE ota_payout_line SET reservation_id=$4, property_id=$5, operating_model=$6, match_method=$7 WHERE tenant_id=$1 AND payout_id=$2 AND line_no=$3",
+      [tenantId, l.payout_id, l.line_no, reservationId, propertyId ?? l.property_id, propertyId ? await modelFor(tx, tenantId, propertyId, l.d) : null, reservationId ? "confirmation_code" : "listing_title_alias"]);
+    touched.add(l.payout_id); out.linesMatched++;
+  }
+  for (const r of (await tx.query(
+    `UPDATE ota_payout o SET financial_account_id=fa.id FROM financial_account fa
+      WHERE o.tenant_id=$1 AND o.financial_account_id IS NULL AND fa.tenant_id=o.tenant_id AND fa.last4=o.destination_last4
+        AND (fa.instrument=o.destination_instrument OR (o.destination_instrument='CHECKING' AND fa.instrument='SAVINGS'
+             AND NOT EXISTS (SELECT 1 FROM financial_account c WHERE c.tenant_id=fa.tenant_id AND c.last4=fa.last4 AND c.instrument='CHECKING')))
+      RETURNING o.id`, [tenantId])).rows) { touched.add(r.id); out.accountsFilled++; }
+  if (!touched.size) return out;
+
+  const settled = `UPDATE exception e SET status='RESOLVED', resolved_at=now(), resolution='{"reason":"matched since"}' WHERE e.tenant_id=$1 AND e.status='OPEN'`;
+  await tx.query(`${settled} AND e.kind='airbnb_code_ambiguous' AND NOT EXISTS (SELECT 1 FROM ota_payout_line l WHERE l.tenant_id=e.tenant_id AND l.confirmation_code=e.subject_id AND l.reservation_id IS NULL)`, [tenantId]);
+  await tx.query(`${settled} AND e.kind='airbnb_listing_not_in_guesty' AND NOT EXISTS (SELECT 1 FROM ota_payout_line l WHERE l.tenant_id=e.tenant_id AND coalesce(l.listing_title,'(no listing)')=e.subject_id AND l.confirmation_code IS NOT NULL AND l.property_id IS NULL)`, [tenantId]);
+  await tx.query(`${settled} AND e.kind='payout_account_unknown' AND NOT EXISTS (SELECT 1 FROM ota_payout o WHERE o.tenant_id=e.tenant_id AND coalesce(o.destination_last4,'unknown')=e.subject_id AND o.financial_account_id IS NULL)`, [tenantId]);
+  await tx.query(`${settled} AND e.kind='owner_payouts_not_seen' AND EXISTS (SELECT 1 FROM ota_payout_line l WHERE l.tenant_id=e.tenant_id AND l.property_id=e.property_id)`, [tenantId]);
+  for (const id of touched) await flagHomes(tx, tenantId, id, async (e) => { if (await openNewException(tx, tenantId, e)) out.problemsOpened++; });
+  return out;
+}
+
 export async function importAirbnbExport(
   db: pg.Pool, tenantId: string, parsed: ParsedExport, opts: { fileName: string; fileSha256: string; now?: Date },
 ): Promise<ImportStats> {
   const now = opts.now ?? new Date();
   return withTenant(db, tenantId, async (tx) => {
     const stats: ImportStats = {
-      payoutsInFile: parsed.payouts.length, payoutsNew: 0, payoutsAlreadyHad: 0, payoutsNotTying: 0,
+      payoutsInFile: parsed.payouts.length, payoutsNew: 0, payoutsAlreadyHad: 0, payoutsRevised: 0, payoutsOlderVersion: 0, payoutsNotTying: 0,
       lines: 0, linesMatched: 0, linesUnmatched: 0, linesNoCode: 0, problemsOpened: 0, byAccount: {},
     };
     const ex = async (e: Parameters<typeof openException>[2]) => { if (await openException(tx, tenantId, e)) stats.problemsOpened++; };
@@ -118,7 +219,7 @@ export async function importAirbnbExport(
     const run = newId();
     await tx.query(
       "INSERT INTO sync_run (tenant_id, id, connection_id, kind, status, connector_version, stats) VALUES ($1,$2,$3,'file','RUNNING',$4,$5)",
-      [tenantId, run, conn, IMPORTER_VERSION, JSON.stringify({ file: opts.fileName, sha256: opts.fileSha256, rows: parsed.rowCount })],
+      [tenantId, run, conn, IMPORTER_VERSION, JSON.stringify({ file: opts.fileName, sha256: opts.fileSha256, rows: parsed.rowCount, lastDate: parsed.lastDate })],
     );
 
     const accounts = (await tx.query("SELECT id, instrument, last4, purpose, label FROM financial_account WHERE tenant_id=$1", [tenantId])).rows;
@@ -128,46 +229,52 @@ export async function importAirbnbExport(
     const touchedReservations = new Set<string>();
     const unknownListings = new Map<string, { count: number; totalMinor: bigint; codes: string[]; first: string; last: string }>();
 
-    for (const p of parsed.payouts) {
+    const keysInFile = new Set(parsed.payouts.map((p) => p.payoutKey));
+    for (const parsedPayout of parsed.payouts) {
+      const p = await sameCardPayout(tx, tenantId, parsedPayout, keysInFile);
       const payload = { ...p, items: p.items }; // already free of guest data (see csv.ts)
       const hash = sha256(payload);
-      const prev = (await tx.query(
-        `SELECT id, version, sha256 FROM raw_object WHERE tenant_id=$1 AND provider='airbnb' AND object_type='payout' AND provider_object_id=$2
-          ORDER BY version DESC LIMIT 1`, [tenantId, p.payoutKey])).rows[0];
-      const existing = (await tx.query("SELECT id FROM ota_payout WHERE tenant_id=$1 AND provider='airbnb' AND payout_key=$2", [tenantId, p.payoutKey])).rows[0];
+      const versions = (await tx.query(
+        `SELECT o.id, o.version, o.sha256, r.stats->>'lastDate' AS last_date FROM raw_object o LEFT JOIN sync_run r ON r.tenant_id=o.tenant_id AND r.id=o.sync_run_id
+          WHERE o.tenant_id=$1 AND o.provider='airbnb' AND o.object_type='payout' AND o.provider_object_id=$2 ORDER BY o.version DESC`, [tenantId, p.payoutKey])).rows;
+      const prev = versions[0];
+      const existing = (await tx.query("SELECT id, paid_out_minor, financial_account_id FROM ota_payout WHERE tenant_id=$1 AND provider='airbnb' AND payout_key=$2", [tenantId, p.payoutKey])).rows[0];
+      const same = !!prev && Buffer.from(prev.sha256).equals(hash);
+      if (existing && !same) {
+        // Which file is newer? The one that runs to a later date. When that can't tell, a version seen before is the older one.
+        const older = prev?.last_date && parsed.lastDate && prev.last_date !== parsed.lastDate
+          ? parsed.lastDate < prev.last_date : versions.some((v: any) => Buffer.from(v.sha256).equals(hash));
+        if (older) { stats.payoutsOlderVersion++; continue; }
+      }
       let rawId: string = prev?.id;
-      if (!prev || !Buffer.from(prev.sha256).equals(hash)) {
+      if (!same) {
         rawId = newId();
         await tx.query(
           `INSERT INTO raw_object (tenant_id, id, provider, object_type, provider_object_id, version, previous_id, sha256, payload, fetched_at, source_channel, sync_run_id, connection_id)
            VALUES ($1,$2,'airbnb','payout',$3,$4,$5,$6,$7,$8,'file',$9,$10)`,
           [tenantId, rawId, p.payoutKey, (prev?.version ?? 0) + 1, prev?.id ?? null, hash, canonicalJson(payload), now, run, conn],
         );
-        if (existing) {
-          await ex({ kind: "payout_changed_in_export", severity: "LOW", subjectType: "ota_payout", subjectId: existing.id,
-            dedupeKey: `ota_payout:${existing.id}:changed:${hash.toString("hex").slice(0, 12)}`,
-            title: `Airbnb payout ${p.referenceCode ?? ""} of ${formatMinor(p.paidOutMinor)} on ${p.payoutDate} looks different in the newer export. The first version is kept; please compare.` });
-        }
       }
-      if (existing) { stats.payoutsAlreadyHad++; continue; }
+      if (existing && same) { stats.payoutsAlreadyHad++; continue; }
 
       const account = accountFor(p.destination);
-      const payoutId = newId();
-      await tx.query(
+      const payoutId: string = existing?.id ?? newId();
+      const version = (prev?.version ?? 0) + 1;
+      if (existing) { await revisePayout(tx, tenantId, existing, rawId, p, account?.id ?? null, ex); stats.payoutsRevised++; }
+      else { await tx.query(
         `INSERT INTO ota_payout (tenant_id, id, provider, payout_key, reference_code, payout_date, arriving_date, currency, paid_out_minor,
            fast_pay_fee_minor, items_total_minor, ties, destination_instrument, destination_last4, financial_account_id, raw_object_id)
          VALUES ($1,$2,'airbnb',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
         [tenantId, payoutId, p.payoutKey, p.referenceCode, p.payoutDate, p.arrivingDate, p.currency, p.paidOutMinor, p.fastPayFeeMinor,
           p.itemsTotalMinor, p.ties, p.destination.instrument, p.destination.last4, account?.id ?? null, rawId],
       );
-      stats.payoutsNew++;
+      stats.payoutsNew++; }
       const acctLabel = account ? `${account.purpose} ${account.last4}` : `UNKNOWN ${p.destination.last4 ?? "?"}`;
-      const where = account ? `${account.label} (…${account.last4})` : `an unknown account ending ${p.destination.last4 ?? "?"}`;
 
       if (!p.ties) {
         stats.payoutsNotTying++;
         await ex({ kind: "payout_does_not_tie", severity: "HIGH", subjectType: "ota_payout", subjectId: payoutId,
-          dedupeKey: `ota_payout:${payoutId}:ties`, amountAtRiskMinor: p.paidOutMinor - (p.itemsTotalMinor - p.fastPayFeeMinor),
+          dedupeKey: `ota_payout:${payoutId}:ties${existing ? `:v${version}` : ""}`, amountAtRiskMinor: p.paidOutMinor - (p.itemsTotalMinor - p.fastPayFeeMinor),
           title: `Airbnb payout of ${formatMinor(p.paidOutMinor)} on ${p.payoutDate} doesn't add up: its items total ${formatMinor(p.itemsTotalMinor)}${p.fastPayFeeMinor ? ` less a ${formatMinor(p.fastPayFeeMinor)} fast-pay fee` : ""}.` });
       }
       if (!account) {
@@ -176,8 +283,6 @@ export async function importAirbnbExport(
           title: `Airbnb paid into an account ending ${p.destination.last4 ?? "?"} that isn't on our list. Tell us what this account is for.` });
       }
 
-      // Per home: which models' money went into this payout.
-      const perHome = new Map<string, { model: string; name: string; totalMinor: bigint }>();
       for (const i of p.items) {
         stats.lines++;
         let reservationId: string | null = null, propertyId: string | null = null, model: string | null = null;
@@ -207,9 +312,6 @@ export async function importAirbnbExport(
         }
         if (propertyId) {
           model = await modelFor(tx, tenantId, propertyId, p.payoutDate);
-          const name = (await tx.query("SELECT display_name FROM property WHERE tenant_id=$1 AND id=$2", [tenantId, propertyId])).rows[0].display_name;
-          const h = perHome.get(propertyId) ?? { model: model ?? "UNKNOWN", name, totalMinor: 0n };
-          h.totalMinor += i.amountMinor; perHome.set(propertyId, h);
         }
         await tx.query(
           `INSERT INTO ota_payout_line (tenant_id, payout_id, line_no, kind, confirmation_code, listing_title, stay_start, stay_end, nights,
@@ -226,19 +328,7 @@ export async function importAirbnbExport(
         bucket[mk] = (BigInt(bucket[mk] ?? "0") + i.amountMinor).toString();
       }
 
-      for (const [propertyId, h] of perHome) {
-        if (OWNER_MODELS.has(h.model) && account?.purpose !== "TRUST") {
-          await ex({ kind: "owner_money_outside_trust", severity: "HIGH", propertyId, subjectType: "ota_payout", subjectId: payoutId,
-            dedupeKey: `ota_payout:${payoutId}:${propertyId}:outside_trust`, amountAtRiskMinor: h.totalMinor,
-            detail: { payout_date: p.payoutDate, reference_code: p.referenceCode, account_last4: p.destination.last4 },
-            title: `${h.name} is managed for its owner, but Airbnb paid ${formatMinor(h.totalMinor)} of its money on ${p.payoutDate} into ${where}, not the trust account. Move it to the trust account or record why.` });
-        }
-        if (account?.purpose === "TRUST" && (h.model === "ARBITRAGE" || h.model === "EXCLUDED")) {
-          await ex({ kind: "non_owner_money_in_trust", severity: "MEDIUM", propertyId, subjectType: "ota_payout", subjectId: payoutId,
-            dedupeKey: `ota_payout:${payoutId}:${propertyId}:in_trust`, amountAtRiskMinor: h.totalMinor,
-            title: `${h.name} ${h.model === "ARBITRAGE" ? "is Lumina's own rental" : "isn't Lumina's business"}, but Airbnb paid ${formatMinor(h.totalMinor)} of its money on ${p.payoutDate} into the trust account. Trust money must stay separate.` });
-        }
-      }
+      await flagHomes(tx, tenantId, payoutId, ex);
     }
 
     for (const [title, u] of unknownListings) {

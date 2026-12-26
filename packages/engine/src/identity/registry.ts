@@ -137,3 +137,9 @@ export async function openException(
   );
   return r.rowCount === 1;
 }
+
+/** Opens a problem only if it was never raised before, so one a person already closed doesn't come back on a routine re-check. */
+export async function openNewException(tx: Tx, tenantId: string, e: Parameters<typeof openException>[2]): Promise<boolean> {
+  if ((await tx.query("SELECT 1 FROM exception WHERE tenant_id=$1 AND dedupe_key=$2 LIMIT 1", [tenantId, e.dedupeKey])).rowCount) return false;
+  return openException(tx, tenantId, e);
+}

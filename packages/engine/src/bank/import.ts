@@ -13,7 +13,7 @@
 import type pg from "pg";
 import { withTenant, type Tx } from "../db/pool.js";
 import { newId, sha256, canonicalJson } from "../db/ids.js";
-import { openException } from "../identity/registry.js";
+import { openException, openNewException } from "../identity/registry.js";
 import { formatMinor } from "../money/money.js";
 import type { RelayStatement } from "./relay-statement.js";
 
@@ -116,9 +116,23 @@ export async function importRelayStatement(db: pg.Pool, tenantId: string, st: Re
  */
 export async function reconcileAccountPeriod(
   tx: Tx, tenantId: string, account: { id: string; label: string; purpose: string }, from: string, to: string, stats: BankImportStats,
+  opts: { recheck?: boolean } = {}, // recheck: a routine second look, which doesn't bring back problems a person closed
 ): Promise<void> {
   const st = { periodStart: from, periodEnd: to };
-  const ex = async (e: Parameters<typeof openException>[2]) => { if (await openException(tx, tenantId, e)) stats.problemsOpened++; };
+  const settle = (kinds: string[], subjectId: string) => tx.query(
+    `UPDATE exception SET status='RESOLVED', resolved_at=now(), resolution='{"reason":"matched since"}' WHERE tenant_id=$1 AND status='OPEN' AND kind=ANY($2) AND subject_id=$3`,
+    [tenantId, kinds, subjectId]);
+  const ex = async (e: Parameters<typeof openException>[2]) => { if (await (opts.recheck ? openNewException : openException)(tx, tenantId, e)) stats.problemsOpened++; };
+  // Lines nobody could name when they landed: an owner or account may have been added since.
+  for (const u of (await tx.query(
+    "SELECT id, description FROM bank_transaction WHERE tenant_id=$1 AND financial_account_id=$2 AND counterparty_kind='UNKNOWN' AND posted_on BETWEEN $3 AND $4",
+    [tenantId, account.id, from, to])).rows) {
+    const c = await classify(tx, tenantId, u.description);
+    if (c.kind === "UNKNOWN") continue;
+    await tx.query("UPDATE bank_transaction SET counterparty_kind=$3, counterparty_account_id=$4, counterparty_party_id=$5 WHERE tenant_id=$1 AND id=$2",
+      [tenantId, u.id, c.kind, (c as any).accountId ?? null, (c as any).partyId ?? null]);
+    await settle(["trust_withdrawal_unidentified"], u.id);
+  }
   // Classified withdrawals out of trust.
   if (account.purpose === "TRUST") {
     const outs = (await tx.query(
@@ -165,6 +179,8 @@ export async function reconcileAccountPeriod(
         await tx.query("INSERT INTO payout_bank_match (tenant_id, ota_payout_id, bank_transaction_id, method) VALUES ($1,$2,$3,'exact_amount_in_window')",
           [tenantId, cands[0], dep.id]);
         stats.payoutsMatched++;
+        await settle(["airbnb_deposit_not_in_export", "bank_match_ambiguous"], dep.id);
+        await settle(["airbnb_payout_not_in_bank", "payout_amount_revised"], cands[0]!);
         continue;
       }
     }
