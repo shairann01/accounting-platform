@@ -6,6 +6,8 @@ import { usd } from "@/lib/format";
 import { ModelPill, PageHeader, Stat } from "@/components/ui";
 import { ActionNote, Panel } from "@/components/ledger-ui";
 import { bankChanges } from "@/lib/controls";
+import { coOwners } from "@/lib/refunds";
+import { addArrangementAction, endArrangementAction } from "@/lib/refund-actions";
 import { recordBankChangeAction, verifyBankChangeAction } from "@/lib/actions";
 
 const fmt = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -22,6 +24,7 @@ export default async function OwnerPage({ params, searchParams }: { params: Prom
   const upcoming = d.homes.reduce((s: number, h: any) => s + h.upcoming, 0);
   const payout = d.homes.reduce((s: bigint, h: any) => s + (BigInt(h.payout) * BigInt(h.share_bps)) / 10000n, 0n);
   const changes = await bankChanges(id);
+  const co = await coOwners(id);
   const pending = changes.find((c: any) => !c.verified_at);
   return (<>
     <div className="muted" style={{ fontSize: 13 }}><Link href="/owners">Owners</Link> / {name}</div>
@@ -73,5 +76,25 @@ export default async function OwnerPage({ params, searchParams }: { params: Prom
         <tr key={c.id}><td>{c.bank_name} …{c.last4}</td><td className="soft">recorded by {c.recorded_by}, {fmt(new Date(c.created_at).toISOString().slice(0, 10))}</td>
           <td>{c.verified_at ? <span className="chip">Confirmed by {c.verified_by}</span> : <span className="chip bad">Waiting for a phone check</span>}</td></tr>))}</tbody></table>) : null}
     </Panel>
+    {co.pairs.length || co.arrangements.length ? (
+      <Panel title="Paid together with a co-owner" right={co.arrangements.some((a) => a.active) ? <span className="chip">On file</span> : undefined}>
+        <p style={{ margin: "0 0 12px" }}>Each co-owner&apos;s money is their own. If a co-owner has agreed in writing that {name.split(" ")[0]} is paid for both of them, record it here. Without it, a payment to {name.split(" ")[0]} never uses the co-owner&apos;s balance.</p>
+        {co.pairs.length ? (
+          <form action={addArrangementAction} className="sel-row">
+            <input type="hidden" name="party" value={id} />
+            <select name="pair" required defaultValue="" aria-label="Home and co-owner"><option value="" disabled>Home and co-owner</option>
+              {co.pairs.map((p) => <option key={`${p.property_id}:${p.party_id}`} value={`${p.property_id}:${p.party_id}`}>{p.home}: also paid for {p.name}</option>)}</select>
+            <input type="date" name="from" required aria-label="Starts on" />
+            <input name="evidence" placeholder="Where they agreed, like the signed letter and date" style={{ minWidth: 320 }} minLength={3} maxLength={300} required aria-label="Where they agreed" />
+            <WhoField required />
+            <button className="btn-light" type="submit">Record</button>
+          </form>) : null}
+        {co.arrangements.length ? (<table className="lt" style={{ marginTop: 12 }}><tbody>{co.arrangements.map((a) => (
+          <tr key={a.id}><td>{a.home}<small className="muted" style={{ display: "block" }}>{a.payee} is paid for {a.on_behalf_of}</small></td>
+            <td className="soft">from {fmt(a.valid_from)}{a.valid_to ? ` until ${fmt(a.valid_to)}` : ""}<small className="muted" style={{ display: "block" }}>{a.evidence} · recorded by {a.authorized_by}{a.ended_by ? ` · ended by ${a.ended_by}` : ""}</small></td>
+            <td>{a.valid_to ? <span className="ghost-note">Ended</span> : (
+              <form action={endArrangementAction} className="sel-row" style={{ gap: 6 }}><input type="hidden" name="party" value={id} /><input type="hidden" name="arrangement" value={a.id} />
+                <input type="date" name="on" required aria-label="Ends on" /><WhoField style={{ width: 110 }} required /><button className="btn-line" type="submit">End it</button></form>)}</td></tr>))}</tbody></table>) : null}
+      </Panel>) : null}
   </>);
 }

@@ -230,16 +230,22 @@ export async function postDesiredState(
 ): Promise<PostResult> {
   const desiredNet = netLines(desired);
   if (desiredNet.length) assertBalanced(desiredNet);
+  // One writer per stream at a time. A writer that waited here works from an older snapshot; its key then collides and
+  // withTenant runs it again on the new state.
+  await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`stream:${tenantId}:${ev.streamKey}`]);
   const posted = await postedStreamLines(tx, tenantId, ev.streamKey);
   const delta = netLines([...desiredNet, ...posted.map((l) => ({ ...l, amountMinor: -l.amountMinor }))]);
   if (delta.length === 0) return { status: "no_change" };
+  // The entry's place in the stream is part of its key: going A → B → A → B is four different corrections, even though the
+  // second A → B looks exactly like the first.
+  const seq = Number((await tx.query("SELECT count(*) AS n FROM journal_entry WHERE tenant_id=$1 AND stream_key=$2", [tenantId, ev.streamKey])).rows[0].n) + 1;
   const target = sha256(desiredNet).toString("hex").slice(0, 24);
   return postEvent(
     tx,
     tenantId,
     {
       ...ev,
-      idempotencyKey: `${ev.streamKey}#${target}#${posted.length ? sha256(posted).toString("hex").slice(0, 12) : "0"}`,
+      idempotencyKey: `${ev.streamKey}#${target}#${posted.length ? sha256(posted).toString("hex").slice(0, 12) : "0"}#${seq}`,
       entryKind: posted.length ? "ADJUSTMENT" : ev.firstEntryKind ?? "STANDARD",
     },
     delta,

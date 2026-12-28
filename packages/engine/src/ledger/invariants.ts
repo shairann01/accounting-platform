@@ -69,6 +69,15 @@ export async function checkInvariants(tx: Tx, tenantId: string): Promise<Violati
     v.push({ invariant: "owner_balance_not_debit", detail: r });
   }
 
+  // Taxes and guest deposits held may never be overdrawn, and suspense may not hide a shortfall.
+  for (const r of (await tx.query(
+    `SELECT a.code, a.system_role, SUM(l.amount_minor) AS balance
+       FROM journal_line l JOIN account a ON a.tenant_id = l.tenant_id AND a.id = l.account_id
+      WHERE l.tenant_id = $1 AND a.system_role IN ('taxes_payable','guest_deposits','suspense')
+      GROUP BY 1,2 HAVING SUM(l.amount_minor) > 0`, [tenantId])).rows) {
+    v.push({ invariant: r.system_role === "suspense" ? "trust_suspense_not_debit" : "trust_held_not_debit", detail: r });
+  }
+
   // Trust cash may never be negative.
   for (const r of (await tx.query(
     `SELECT a.code, SUM(l.amount_minor) AS balance

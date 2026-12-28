@@ -8,6 +8,7 @@ import { parseRelayCsv } from "./relay-csv.js";
 import { importRelayStatement, reconcileAccountPeriod, type BankImportStats } from "./import.js";
 import { postTrustFromBank, trustBankBalanceAt, type TrustPostStats } from "../ledger/trust-month.js";
 import { postedStreamLines } from "../ledger/posting.js";
+import { rematchPayoutLines } from "../airbnb/import.js";
 import { OPENING_STREAM } from "../golive/opening.js";
 
 const dayBefore = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
@@ -39,16 +40,20 @@ export async function uploadTrustCsv(db: pg.Pool, tenantId: string, text: string
   return { bank, trust, from: st.periodStart, to: st.periodEnd };
 }
 
-/** After new Airbnb payouts arrive: match them to trust bank lines already loaded (since the books started), then post. */
-export async function rematchAndPostTrust(db: pg.Pool, tenantId: string): Promise<TrustPostStats> {
+/**
+ * Looks again at everything not matched yet (payout items, payouts, bank lines since the books started), then posts.
+ * Run after a new Airbnb file and every night, so a late booking or file settles what was waiting for it.
+ */
+export async function rematchAndPostTrust(db: pg.Pool, tenantId: string, opts: { today?: string } = {}): Promise<TrustPostStats & { linesMatched: number; payoutsMatched: number }> {
   return withTenant(db, tenantId, async (tx) => {
     const le = (await tx.query("SELECT id, books_start::text AS d FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [tenantId])).rows[0];
-    const acct = (await tx.query("SELECT id, label, purpose FROM financial_account WHERE tenant_id=$1 AND purpose='TRUST' AND instrument IN ('CHECKING','SAVINGS')", [tenantId])).rows;
-    if (le?.d && acct.length === 1) {
+    const { linesMatched } = await rematchPayoutLines(tx, tenantId);
+    const seen: BankImportStats = { transactions: 0, new: 0, payoutsMatched: 0, airbnbDepositsUnmatched: 0, payoutsNotInBank: 0, ownerPayments: 0, transfersOut: 0, problemsOpened: 0 };
+    if (le?.d) for (const acct of (await tx.query("SELECT id, label, purpose FROM financial_account WHERE tenant_id=$1 AND purpose='TRUST' ORDER BY created_at, id", [tenantId])).rows) {
       const span = (await tx.query("SELECT min(posted_on)::text AS a, max(posted_on)::text AS b FROM bank_transaction WHERE tenant_id=$1 AND financial_account_id=$2 AND posted_on >= $3",
-        [tenantId, acct[0].id, le.d])).rows[0];
-      if (span?.a) await reconcileAccountPeriod(tx, tenantId, acct[0], span.a, span.b, { transactions: 0, new: 0, payoutsMatched: 0, airbnbDepositsUnmatched: 0, payoutsNotInBank: 0, ownerPayments: 0, transfersOut: 0, problemsOpened: 0 });
+        [tenantId, acct.id, le.d])).rows[0];
+      if (span?.a) await reconcileAccountPeriod(tx, tenantId, acct, span.a, span.b, seen, { recheck: true });
     }
-    return postTrustFromBank(tx, tenantId, le.id);
+    return { ...(await postTrustFromBank(tx, tenantId, le.id, opts)), linesMatched, payoutsMatched: seen.payoutsMatched };
   });
 }

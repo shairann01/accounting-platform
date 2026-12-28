@@ -1,0 +1,1276 @@
+{
+ "asOf": "2026-12-26",
+ "notice": "Development benchmark only. Not legal advice, and not a claim that the software is compliant or certified. Rules were read on the linked pages, several of which are unofficial copies of the official text.",
+ "requirements": [
+  {
+   "id": "TR-01",
+   "jurisdictions": [
+    "NC",
+    "CA",
+    "OR",
+    "CO",
+    "AK",
+    "IL"
+   ],
+   "topic": "Receipts and disbursements journal",
+   "requirement": "One date-ordered journal of all trust money in and out: date, amount, who paid or was paid, purpose, check or transfer number, and a running balance after each entry. California asks for the date received and the date deposited separately, and a daily balance.",
+   "sources": [
+    {
+     "title": "21 NCAC 58A .0117 Accounting for trust money",
+     "url": "https://www.law.cornell.edu/regulations/north-carolina/21-N-C-Admin-Code-58A-0117"
+    },
+    {
+     "title": "10 CCR 2831",
+     "url": "https://www.law.cornell.edu/regulations/california/10-CCR-2831"
+    },
+    {
+     "title": "OAR 863-025-0040",
+     "url": "https://www.law.cornell.edu/regulations/oregon/Or-Admin-Code-SS-863-025-0040"
+    },
+    {
+     "title": "4 CCR 725-1, Chapter 5",
+     "url": "https://regulations.justia.com/states/colorado/700/725/rule-4-ccr-725-1/chapter-5"
+    },
+    {
+     "title": "12 AAC 64.220",
+     "url": "https://www.law.cornell.edu/regulations/alaska/12-AAC-64.220"
+    },
+    {
+     "title": "68 Ill. Adm. Code 1450.750",
+     "url": "https://www.law.cornell.edu/regulations/illinois/Ill-Admin-Code-tit-68-SS-1450.750"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "PARTIAL",
+   "existing": "Every trust bank line is stored and posted to a journal that can't be edited. The Ledger page lists the latest 60 entries.",
+   "code": [
+    "packages/engine/migrations/001_foundation.sql",
+    "packages/engine/migrations/007_bank_transactions.sql",
+    "packages/engine/src/ledger/trust-month.ts",
+    "apps/web/lib/ledger.ts"
+   ],
+   "missing": "No running balance, no separate date received, no payee or purpose column, no check or transfer number, and no full or per-account view.",
+   "implementation": "Journal report by account and date range with every required column and a daily closing balance.",
+   "phase": "3",
+   "tests": [
+    "Exists: packages/engine/test/trust-month.test.ts",
+    "New: the running balance at each row equals the sum before it; the last row equals the account's trust cash"
+   ],
+   "humanCheck": "Confirm the columns against each state's own audit form."
+  },
+  {
+   "id": "TR-02",
+   "jurisdictions": [
+    "NC",
+    "CA",
+    "OR",
+    "CO",
+    "AK",
+    "IL"
+   ],
+   "topic": "Separate beneficiary ledgers",
+   "requirement": "A separate date-ordered ledger for each owner and home, showing every deposit and payment with a running balance. Oregon and Alaska also want one per tenant.",
+   "sources": [
+    {
+     "title": "21 NCAC 58A .0117 Accounting for trust money",
+     "url": "https://www.law.cornell.edu/regulations/north-carolina/21-N-C-Admin-Code-58A-0117"
+    },
+    {
+     "title": "10 CCR 2831.1",
+     "url": "https://www.law.cornell.edu/regulations/california/10-CCR-2831.1"
+    },
+    {
+     "title": "OAR 863-025-0025",
+     "url": "https://www.law.cornell.edu/regulations/oregon/Or-Admin-Code-SS-863-025-0025"
+    },
+    {
+     "title": "4 CCR 725-1, Chapter 5",
+     "url": "https://regulations.justia.com/states/colorado/700/725/rule-4-ccr-725-1/chapter-5"
+    },
+    {
+     "title": "12 AAC 64.220",
+     "url": "https://www.law.cornell.edu/regulations/alaska/12-AAC-64.220"
+    },
+    {
+     "title": "68 Ill. Adm. Code 1450.750",
+     "url": "https://www.law.cornell.edu/regulations/illinois/Ill-Admin-Code-tit-68-SS-1450.750"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "PARTIAL",
+   "existing": "Trust lines carry the owner, the home and usually the booking, so balances per owner and home are exact.",
+   "code": [
+    "packages/engine/src/ledger/chart.ts",
+    "packages/engine/src/ledger/trust-month.ts",
+    "apps/web/lib/ledger.ts"
+   ],
+   "missing": "No ledger view with a running balance. Guest money has no ledger of its own, and unexplained money sits in one shared suspense account.",
+   "implementation": "Beneficiary ledger report for owners, bookings, taxes and Lumina's share, each with running balances.",
+   "phase": "3",
+   "tests": [
+    "New: all beneficiary ledgers add up to the trust liability total on every date"
+   ],
+   "humanCheck": "Decide whether a booking code is enough to identify a guest in an audit file (guest names aren't stored)."
+  },
+  {
+   "id": "TR-03",
+   "jurisdictions": [
+    "NC",
+    "CA",
+    "OR",
+    "CO",
+    "AK",
+    "IL"
+   ],
+   "topic": "Monthly three-way reconciliation",
+   "requirement": "Each month, as of one cutoff date, the adjusted bank balance (statement balance, less outstanding payments, plus deposits in transit), the journal balance and the total of all ledgers must agree. Differences must be found and fixed. California compares its two sets of records. Deadlines: Oregon 30 days from the statement date, Illinois 10 days from receiving it.",
+   "sources": [
+    {
+     "title": "21 NCAC 58A .0117 Accounting for trust money",
+     "url": "https://www.law.cornell.edu/regulations/north-carolina/21-N-C-Admin-Code-58A-0117"
+    },
+    {
+     "title": "10 CCR 2831.2",
+     "url": "https://www.law.cornell.edu/regulations/california/10-CCR-2831.2"
+    },
+    {
+     "title": "OAR 863-025-0028",
+     "url": "https://oregon.public.law/rules/oar_863-025-0028"
+    },
+    {
+     "title": "4 CCR 725-1, Chapter 5",
+     "url": "https://regulations.justia.com/states/colorado/700/725/rule-4-ccr-725-1/chapter-5"
+    },
+    {
+     "title": "12 AAC 64.220",
+     "url": "https://www.law.cornell.edu/regulations/alaska/12-AAC-64.220"
+    },
+    {
+     "title": "68 Ill. Adm. Code 1450.750",
+     "url": "https://www.law.cornell.edu/regulations/illinois/Ill-Admin-Code-tit-68-SS-1450.750"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "MISSING",
+   "existing": "The Ledger page compares book cash with the latest bank balance. Airbnb deposits are matched to payouts.",
+   "code": [
+    "packages/engine/src/bank/import.ts",
+    "apps/web/app/(main)/books/page.tsx"
+   ],
+   "missing": "No adjusted bank balance, no cutoff date, no ledger total beside it, no saved worksheet and no deadline.",
+   "implementation": "Reconciliation per account and month: three totals, outstanding items, differences with explanations, and a due date by state.",
+   "phase": "3",
+   "tests": [
+    "New: agrees only when all three totals match",
+    "New: a one-cent difference blocks sign-off",
+    "New: the same inputs always give the same worksheet"
+   ],
+   "humanCheck": "A named person reviews and signs each month."
+  },
+  {
+   "id": "TR-04",
+   "jurisdictions": [
+    "NC",
+    "OR",
+    "CO",
+    "AK",
+    "IL"
+   ],
+   "topic": "Outstanding deposits and payments",
+   "requirement": "List each uncleared item with its number, date, payee and amount.",
+   "sources": [
+    {
+     "title": "21 NCAC 58A .0117 Accounting for trust money",
+     "url": "https://www.law.cornell.edu/regulations/north-carolina/21-N-C-Admin-Code-58A-0117"
+    },
+    {
+     "title": "OAR 863-025-0028",
+     "url": "https://oregon.public.law/rules/oar_863-025-0028"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "MISSING",
+   "existing": "Ramp payments have a status, and Airbnb payouts missing from the bank raise a problem.",
+   "code": [
+    "packages/engine/src/ramp/pay.ts",
+    "packages/engine/src/bank/import.ts"
+   ],
+   "missing": "Not listed as reconciling items and not included in a cutoff balance.",
+   "implementation": "Outstanding list as of any date, carried forward until each item clears.",
+   "phase": "3",
+   "tests": [
+    "New: an item outstanding at month-end clears once and only once in the next month"
+   ],
+   "humanCheck": "Someone explains items older than 30 days."
+  },
+  {
+   "id": "TR-05",
+   "jurisdictions": [
+    "NC",
+    "OR",
+    "CO",
+    "IL"
+   ],
+   "topic": "Reconciliation history and sign-off",
+   "requirement": "Keep the worksheet, the statement and the ledger list for every month. Oregon requires a signature and date certifying it, and fixes or documented efforts before the next one.",
+   "sources": [
+    {
+     "title": "21 NCAC 58A .0117 Accounting for trust money",
+     "url": "https://www.law.cornell.edu/regulations/north-carolina/21-N-C-Admin-Code-58A-0117"
+    },
+    {
+     "title": "OAR 863-025-0028",
+     "url": "https://oregon.public.law/rules/oar_863-025-0028"
+    },
+    {
+     "title": "68 Ill. Adm. Code 1450.750",
+     "url": "https://www.law.cornell.edu/regulations/illinois/Ill-Admin-Code-tit-68-SS-1450.750"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "MISSING",
+   "existing": "None.",
+   "code": [],
+   "missing": "No saved snapshots, reviewer or sign-off.",
+   "implementation": "Read-only monthly snapshots with preparer, different reviewer, notes and a fingerprint of the contents.",
+   "phase": "3",
+   "tests": [
+    "New: a signed snapshot can't be changed or deleted",
+    "New: the preparer can't also approve"
+   ],
+   "humanCheck": "Name a preparer and a reviewer. Oregon expects the licensed property manager to sign or formally delegate."
+  },
+  {
+   "id": "TR-06",
+   "jurisdictions": [
+    "NC",
+    "CA",
+    "OR",
+    "CO",
+    "AK"
+   ],
+   "topic": "No negative beneficiary balance",
+   "requirement": "Never pay out more than that client's own balance, and never use one client's money for another. California requires every owner's written consent before the account drops below what is owed to all of them.",
+   "sources": [
+    {
+     "title": "21 NCAC 58A .0116 Handling of trust money",
+     "url": "https://www.law.cornell.edu/regulations/north-carolina/21-N-C-Admin-Code-58A-0116"
+    },
+    {
+     "title": "10 CCR 2832.1",
+     "url": "https://www.law.cornell.edu/regulations/california/10-CCR-2832.1"
+    },
+    {
+     "title": "OAR 863-025-0025",
+     "url": "https://www.law.cornell.edu/regulations/oregon/Or-Admin-Code-SS-863-025-0025"
+    },
+    {
+     "title": "4 CCR 725-1, Chapter 5",
+     "url": "https://regulations.justia.com/states/colorado/700/725/rule-4-ccr-725-1/chapter-5"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "PARTIAL",
+   "existing": "The live version reports shortfalls after the fact. Phase 1, in progress, blocks them when posting and in the database.",
+   "code": [
+    "packages/engine/src/ledger/invariants.ts",
+    "packages/engine/src/ledger/owner-guard.ts",
+    "packages/engine/migrations/023_phase1_accounting.sql"
+   ],
+   "missing": "Phase 1 is not finished or live. Ramp payments check the owner's balance but not whether the whole account is short.",
+   "implementation": "Finish Phase 1, then add an account-wide shortfall check before every payment.",
+   "phase": "1 and 4",
+   "tests": [
+    "New: a payment above the owner's balance never touches another owner",
+    "New: the database refuses an overdraft even if the app code is wrong"
+   ],
+   "humanCheck": "None."
+  },
+  {
+   "id": "TR-07",
+   "jurisdictions": [
+    "NC",
+    "CA",
+    "OR",
+    "CO",
+    "AK",
+    "IL"
+   ],
+   "topic": "Deficiency detection",
+   "requirement": "Find and correct any shortfall between trust cash and what is owed.",
+   "sources": [
+    {
+     "title": "21 NCAC 58A .0117 Accounting for trust money",
+     "url": "https://www.law.cornell.edu/regulations/north-carolina/21-N-C-Admin-Code-58A-0117"
+    },
+    {
+     "title": "10 CCR 2832.1",
+     "url": "https://www.law.cornell.edu/regulations/california/10-CCR-2832.1"
+    },
+    {
+     "title": "4 CCR 725-1, Chapter 5",
+     "url": "https://regulations.justia.com/states/colorado/700/725/rule-4-ccr-725-1/chapter-5"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "PARTIAL",
+   "existing": "Daily checks on trust cash, owner balances and Lumina's share.",
+   "code": [
+    "packages/engine/src/ledger/invariants.ts",
+    "packages/engine/src/jobs/daily.ts"
+   ],
+   "missing": "No single figure for the shortfall, how long it has lasted, or how it was cured. Checks run on the combined books, not per bank account.",
+   "implementation": "Shortfall figure per account each day, with a tracked problem until cured.",
+   "phase": "3",
+   "tests": [
+    "Exists: packages/engine/test/ledger-db.test.ts",
+    "New: a known shortfall is reported on the right day with the right amount"
+   ],
+   "humanCheck": "Decide who puts money in when there is a shortfall, and how fast."
+  },
+  {
+   "id": "TR-08",
+   "jurisdictions": [
+    "NC",
+    "CA",
+    "AK",
+    "IL",
+    "AZ"
+   ],
+   "topic": "Lumina's own money in trust",
+   "requirement": "Keep only a small cushion for bank fees: $100 in North Carolina and Alaska, $200 in California, enough to avoid charges in Illinois, up to $5,000 in Arizona. Track it in its own ledger.",
+   "sources": [
+    {
+     "title": "21 NCAC 58A .0117 Accounting for trust money",
+     "url": "https://www.law.cornell.edu/regulations/north-carolina/21-N-C-Admin-Code-58A-0117"
+    },
+    {
+     "title": "10 CCR 2835",
+     "url": "https://www.law.cornell.edu/regulations/california/10-CCR-2835"
+    },
+    {
+     "title": "12 AAC 64.180",
+     "url": "https://regulations.justia.com/states/alaska/title-12/part-1/chapter-64/article-5/section-12-aac-64-180"
+    },
+    {
+     "title": "68 Ill. Adm. Code 1450.750",
+     "url": "https://www.law.cornell.edu/regulations/illinois/Ill-Admin-Code-tit-68-SS-1450.750"
+    },
+    {
+     "title": "A.R.S. 32-2151",
+     "url": "https://www.azleg.gov/ars/32/02151.htm"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "MISSING",
+   "existing": "Lumina's share in trust is tracked as one balance.",
+   "code": [
+    "packages/engine/src/ledger/chart.ts"
+   ],
+   "missing": "The cushion, earned fees and leased-home income all share that balance, with no limit by state.",
+   "implementation": "Separate cushion ledger with a limit per account and a problem when it is exceeded.",
+   "phase": "3",
+   "tests": [
+    "New: one cent over the limit raises a problem"
+   ],
+   "humanCheck": "Choose which state's limit governs the shared account."
+  },
+  {
+   "id": "TR-09",
+   "jurisdictions": [
+    "CA",
+    "CO",
+    "AK",
+    "OR"
+   ],
+   "topic": "Withdraw earned fees on time",
+   "requirement": "Move Lumina's earned fees out within 25 days of deposit in California, monthly in Colorado, Oregon and Alaska property management.",
+   "sources": [
+    {
+     "title": "10 CCR 2835",
+     "url": "https://www.law.cornell.edu/regulations/california/10-CCR-2835"
+    },
+    {
+     "title": "4 CCR 725-1, Chapter 5",
+     "url": "https://regulations.justia.com/states/colorado/700/725/rule-4-ccr-725-1/chapter-5"
+    },
+    {
+     "title": "12 AAC 64.240",
+     "url": "https://regulations.justia.com/states/alaska/title-12/part-1/chapter-64/article-5/section-12-aac-64-240"
+    },
+    {
+     "title": "OAR 863-025-0025",
+     "url": "https://www.law.cornell.edu/regulations/oregon/Or-Admin-Code-SS-863-025-0025"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "MISSING",
+   "existing": "Fees earned and moved out are both recorded.",
+   "code": [
+    "packages/engine/src/ledger/trust-month.ts",
+    "packages/engine/src/reports/statements.ts"
+   ],
+   "missing": "No age on earned fees and no warning.",
+   "implementation": "Oldest-first aging of Lumina's share, with a warning before the deadline.",
+   "phase": "3",
+   "tests": [
+    "New: fees aged 24 and 26 days fall on the right side of the California limit"
+   ],
+   "humanCheck": "Someone makes the transfer; the software only reports the amount."
+  },
+  {
+   "id": "TR-10",
+   "jurisdictions": [
+    "NC",
+    "CA",
+    "CO",
+    "AZ"
+   ],
+   "topic": "Leased-home income kept out of trust",
+   "requirement": "Trust accounts are for other people's money. Colorado names a broker's own rentals as needing a separate account.",
+   "sources": [
+    {
+     "title": "10 CCR 2835",
+     "url": "https://www.law.cornell.edu/regulations/california/10-CCR-2835"
+    },
+    {
+     "title": "4 CCR 725-1, Chapter 5",
+     "url": "https://regulations.justia.com/states/colorado/700/725/rule-4-ccr-725-1/chapter-5"
+    },
+    {
+     "title": "21 NCAC 58A .0117 Accounting for trust money",
+     "url": "https://www.law.cornell.edu/regulations/north-carolina/21-N-C-Admin-Code-58A-0117"
+    },
+    {
+     "title": "A.R.S. 32-2151",
+     "url": "https://www.azleg.gov/ars/32/02151.htm"
+    }
+   ],
+   "kind": "BANKING",
+   "status": "PARTIAL",
+   "existing": "Income from Lumina's leased homes that lands in trust is identified and booked as Lumina's.",
+   "code": [
+    "packages/engine/src/ledger/trust-month.ts"
+   ],
+   "missing": "The money still arrives in the trust account, mixed with owners' money.",
+   "implementation": "Warn on every leased-home deposit into trust, and report the total to move out.",
+   "phase": "3",
+   "tests": [
+    "New: a leased-home deposit raises a problem until the money is moved"
+   ],
+   "humanCheck": "Change the Airbnb payout account for the six leased homes so their money goes to an operating account."
+  },
+  {
+   "id": "TR-11",
+   "jurisdictions": [
+    "NC",
+    "CA",
+    "OR",
+    "AK",
+    "AZ"
+   ],
+   "topic": "Account title, bank and withdrawal rights",
+   "requirement": "The account must be titled as trust or escrow. North Carolina requires withdrawal on demand; Alaska and Oregon require federal insurance. California, Oregon and Arizona law point to in-state accounts, and Alaska to a bank licensed there.",
+   "sources": [
+    {
+     "title": "21 NCAC 58A .0117 Accounting for trust money",
+     "url": "https://www.law.cornell.edu/regulations/north-carolina/21-N-C-Admin-Code-58A-0117"
+    },
+    {
+     "title": "Cal. Bus. & Prof. Code 10145",
+     "url": "https://california.public.law/codes/business_and_professions_code_section_10145"
+    },
+    {
+     "title": "10 CCR 2832",
+     "url": "https://www.law.cornell.edu/regulations/california/10-CCR-2832"
+    },
+    {
+     "title": "ORS 696.010, 696.030, 696.241",
+     "url": "https://www.oregonlegislature.gov/bills_laws/ors/ors696.html"
+    },
+    {
+     "title": "12 AAC 64.180",
+     "url": "https://regulations.justia.com/states/alaska/title-12/part-1/chapter-64/article-5/section-12-aac-64-180"
+    },
+    {
+     "title": "A.R.S. 32-2151",
+     "url": "https://www.azleg.gov/ars/32/02151.htm"
+    }
+   ],
+   "kind": "BANKING",
+   "status": "NOT_SOFTWARE",
+   "existing": "The app records which account is the trust account.",
+   "code": [
+    "config/lumina-financial-accounts.json"
+   ],
+   "missing": "The app doesn't hold the title, bank, insurance or state of each account.",
+   "implementation": "Record those facts per account, with the document that proves them.",
+   "phase": "3",
+   "tests": [
+    "New: an account missing its title evidence shows as unverified"
+   ],
+   "humanCheck": "Check the title on the Relay account and whether one account can serve every state."
+  },
+  {
+   "id": "TR-12",
+   "jurisdictions": [
+    "OR",
+    "CO"
+   ],
+   "topic": "Separate account for security deposits",
+   "requirement": "Hold security deposits in a separate trust account from rent. Oregon gives five banking days to move them.",
+   "sources": [
+    {
+     "title": "OAR 863-025-0025",
+     "url": "https://www.law.cornell.edu/regulations/oregon/Or-Admin-Code-SS-863-025-0025"
+    },
+    {
+     "title": "4 CCR 725-1, Chapter 5",
+     "url": "https://regulations.justia.com/states/colorado/700/725/rule-4-ccr-725-1/chapter-5"
+    }
+   ],
+   "kind": "BANKING",
+   "status": "MISSING",
+   "existing": "Deposits have their own liability account in the books, inside the one bank account.",
+   "code": [
+    "packages/engine/src/ledger/chart.ts"
+   ],
+   "missing": "No second trust account, and the software treats all trust accounts as one.",
+   "implementation": "Support several trust accounts, each with its own journal, ledgers and reconciliation.",
+   "phase": "3",
+   "tests": [
+    "New: two trust accounts reconcile independently, and one failing doesn't hide behind the other"
+   ],
+   "humanCheck": "Decide whether Lumina collects security deposits at the Oregon home. If not, a second account may not be needed."
+  },
+  {
+   "id": "TR-13",
+   "jurisdictions": [
+    "NC",
+    "CA",
+    "CO",
+    "AZ",
+    "IL"
+   ],
+   "topic": "Deposit within the deadline",
+   "requirement": "Put money received into trust within three banking days (North Carolina, Arizona), three business days (California), five business days for Colorado property management, or the next business day for Illinois escrow money.",
+   "sources": [
+    {
+     "title": "21 NCAC 58A .0116 Handling of trust money",
+     "url": "https://www.law.cornell.edu/regulations/north-carolina/21-N-C-Admin-Code-58A-0116"
+    },
+    {
+     "title": "10 CCR 2832",
+     "url": "https://www.law.cornell.edu/regulations/california/10-CCR-2832"
+    },
+    {
+     "title": "4 CCR 725-1, Chapter 5",
+     "url": "https://regulations.justia.com/states/colorado/700/725/rule-4-ccr-725-1/chapter-5"
+    },
+    {
+     "title": "A.R.S. 32-2174",
+     "url": "https://www.azleg.gov/ars/32/02174.htm"
+    },
+    {
+     "title": "68 Ill. Adm. Code 1450.750",
+     "url": "https://www.law.cornell.edu/regulations/illinois/Ill-Admin-Code-tit-68-SS-1450.750"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "MISSING",
+   "existing": "Bank deposit dates are recorded.",
+   "code": [
+    "packages/engine/src/bank/import.ts"
+   ],
+   "missing": "The date Lumina or its processor received the money isn't recorded, so lateness can't be measured.",
+   "implementation": "Record date received from Stripe and Airbnb and measure against each state's business-day calendar.",
+   "phase": "3",
+   "tests": [
+    "New: business-day counting over weekends and bank holidays"
+   ],
+   "humanCheck": "Legal view on when money held by Airbnb or Stripe counts as received by Lumina."
+  },
+  {
+   "id": "TR-14",
+   "jurisdictions": [
+    "NC"
+   ],
+   "topic": "Limits on advance rent",
+   "requirement": "Before the guest arrives, pay out no more than 50% of the rent, plus third-party fees the agreement allows. The rest stays in trust until the stay begins, a material breach, a refund or a transfer of the home.",
+   "sources": [
+    {
+     "title": "N.C.G.S. 42A-15 to 42A-19 (Vacation Rental Act, Article 3)",
+     "url": "https://ncleg.gov/EnactedLegislation/Statutes/HTML/ByArticle/Chapter_42A/Article_3.html"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "PARTIAL",
+   "existing": "Owners are credited on or after check-in, so advance rent isn't available to them.",
+   "code": [
+    "packages/engine/src/ledger/trust-month.ts",
+    "apps/web/lib/ledger.ts"
+   ],
+   "missing": "The rule isn't written down or enforced as a rule, and advance rent isn't tracked by booking.",
+   "implementation": "Rule per state, checked when a payment is approved: advance rent held per booking, and what is releasable today.",
+   "phase": "3 and 4",
+   "tests": [
+    "New: 50.00% is allowed and one cent more is refused",
+    "New: released on the day the stay begins"
+   ],
+   "humanCheck": "Confirm what Lumina's North Carolina rental agreement allows."
+  },
+  {
+   "id": "TR-15",
+   "jurisdictions": [
+    "NC"
+   ],
+   "topic": "Hold taxes and deposits until the stay ends",
+   "requirement": "Lodging tax and security deposits can't leave trust before the stay ends or a material breach, except as a refund to the guest.",
+   "sources": [
+    {
+     "title": "N.C.G.S. 42A-15 to 42A-19 (Vacation Rental Act, Article 3)",
+     "url": "https://ncleg.gov/EnactedLegislation/Statutes/HTML/ByArticle/Chapter_42A/Article_3.html"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "MISSING",
+   "existing": "Taxes and deposits are held in their own accounts. Phase 1 stops paying out more than is held.",
+   "code": [
+    "packages/engine/src/ledger/trust-month.ts"
+   ],
+   "missing": "Tax isn't tied to the date each stay ends, so an early payment wouldn't be caught.",
+   "implementation": "Releasable tax worked out per booking by end date.",
+   "phase": "3",
+   "tests": [
+    "New: tax from a stay ending tomorrow can't be paid today"
+   ],
+   "humanCheck": "Check the monthly tax filing dates against stay end dates."
+  },
+  {
+   "id": "TR-16",
+   "jurisdictions": [
+    "NC"
+   ],
+   "topic": "Security deposit accounting",
+   "requirement": "Account for or refund the deposit within 45 days after the stay ends. Automatic forfeiture is not allowed.",
+   "sources": [
+    {
+     "title": "N.C.G.S. 42A-15 to 42A-19 (Vacation Rental Act, Article 3)",
+     "url": "https://ncleg.gov/EnactedLegislation/Statutes/HTML/ByArticle/Chapter_42A/Article_3.html"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "PARTIAL",
+   "existing": "The Deposits page asks for a decision within 14 days and records it.",
+   "code": [
+    "apps/web/lib/controls.ts",
+    "apps/web/lib/actions.ts",
+    "packages/engine/migrations/012_controls.sql"
+   ],
+   "missing": "The decision doesn't post to the books or prove the refund was paid, and no itemised accounting is produced.",
+   "implementation": "Post the decision, match the refund in the bank, and produce the deposit accounting.",
+   "phase": "2 and 3",
+   "tests": [
+    "New: a refunded deposit clears the guest's ledger to zero",
+    "New: day 45 and day 46"
+   ],
+   "humanCheck": "Someone approves any amount kept, with evidence."
+  },
+  {
+   "id": "TR-17",
+   "jurisdictions": [
+    "NC"
+   ],
+   "topic": "Vacation rental detail ledger",
+   "requirement": "Also keep, for each owner or home, either a ledger that sorts money by purpose and is reconciled monthly, or a payables ledger with date received, who paid, rental dates, amount and purpose of each planned payment.",
+   "sources": [
+    {
+     "title": "21 NCAC 58A .0117 Accounting for trust money",
+     "url": "https://www.law.cornell.edu/regulations/north-carolina/21-N-C-Admin-Code-58A-0117"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "PARTIAL",
+   "existing": "Entries already separate owner funds, taxes, deposits and Lumina's share by home and booking.",
+   "code": [
+    "packages/engine/src/ledger/trust-month.ts"
+   ],
+   "missing": "Not presented as a ledger by purpose, and not reconciled monthly to the owner's ledger.",
+   "implementation": "Purpose view per home, included in the monthly reconciliation.",
+   "phase": "3",
+   "tests": [
+    "New: purposes for a home always add up to that home's ledger"
+   ],
+   "humanCheck": "Choose which of the two permitted methods to use."
+  },
+  {
+   "id": "TR-18",
+   "jurisdictions": [
+    "NC"
+   ],
+   "topic": "Refund when a home isn't fit, or an evacuation",
+   "requirement": "Refund all payments if the home isn't fit at arrival and no comparable home is offered. Prorate a refund for ordered evacuations unless insurance was offered under the statute.",
+   "sources": [
+    {
+     "title": "N.C.G.S. 42A-15 to 42A-19 (Vacation Rental Act, Article 3)",
+     "url": "https://ncleg.gov/EnactedLegislation/Statutes/HTML/ByArticle/Chapter_42A/Article_3.html"
+    },
+    {
+     "title": "N.C.G.S. 42A-10, 42A-11, 42A-36",
+     "url": "https://www.ncleg.gov/EnactedLegislation/Statutes/HTML/ByChapter/Chapter_42A.html"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "PARTIAL",
+   "existing": "Phase 1, in progress, adds refunds, cancellations and chargebacks.",
+   "code": [
+    "packages/engine/src/ledger/stay-adjustments.ts"
+   ],
+   "missing": "No reason codes or insurance evidence.",
+   "implementation": "Reason and evidence on each refund.",
+   "phase": "5",
+   "tests": [
+    "New: a full refund returns the booking's ledger to zero"
+   ],
+   "humanCheck": "A person decides fitness and evacuation refunds."
+  },
+  {
+   "id": "TR-19",
+   "jurisdictions": [
+    "NC",
+    "CA",
+    "OR",
+    "AK",
+    "IL"
+   ],
+   "topic": "Record retention",
+   "requirement": "Keep trust records for three years in North Carolina and California, three years in Alaska, five in Illinois and six in Oregon. Each state starts the clock differently.",
+   "sources": [
+    {
+     "title": "21 NCAC 58A .0108 Retention of records",
+     "url": "https://www.law.cornell.edu/regulations/north-carolina/21-N-C-Admin-Code-58A-0108"
+    },
+    {
+     "title": "Cal. Bus. & Prof. Code 10148",
+     "url": "https://law.justia.com/codes/california/code-bpc/division-4/part-1/chapter-3/article-1/section-10148/"
+    },
+    {
+     "title": "OAR 863-025-0035",
+     "url": "https://www.law.cornell.edu/regulations/oregon/Or-Admin-Code-SS-863-025-0035"
+    },
+    {
+     "title": "68 Ill. Adm. Code 1450.755",
+     "url": "https://www.law.cornell.edu/regulations/illinois/Ill-Admin-Code-tit-68-SS-1450.755"
+    },
+    {
+     "title": "AS 08.88.351, in the Alaska statutes and regulations booklet",
+     "url": "https://www.commerce.alaska.gov/web/Portals/5/pub/RECregulations.pdf"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "PARTIAL",
+   "existing": "Ledger entries and raw source records can't be edited or deleted.",
+   "code": [
+    "packages/engine/migrations/001_foundation.sql",
+    "apps/web/app/receipts"
+   ],
+   "missing": "No retention rule, no hold against deletion for receipts and documents, and no tested backup. Oregon and Illinois call for monthly backups.",
+   "implementation": "Six-year hold on everything, the longest found, plus a monthly export and restore test.",
+   "phase": "5",
+   "tests": [
+    "New: deleting a retained record is refused",
+    "New: a restored export gives the same balances"
+   ],
+   "humanCheck": "Confirm Neon backup settings and where the monthly copy is kept."
+  },
+  {
+   "id": "TR-20",
+   "jurisdictions": [
+    "NC",
+    "OR",
+    "CO"
+   ],
+   "topic": "Audit trail from deposit to ledger",
+   "requirement": "Follow any amount from bank deposit to journal to ledger, with invoices and other support.",
+   "sources": [
+    {
+     "title": "21 NCAC 58A .0117 Accounting for trust money",
+     "url": "https://www.law.cornell.edu/regulations/north-carolina/21-N-C-Admin-Code-58A-0117"
+    },
+    {
+     "title": "OAR 863-025-0040",
+     "url": "https://www.law.cornell.edu/regulations/oregon/Or-Admin-Code-SS-863-025-0040"
+    },
+    {
+     "title": "4 CCR 725-1, Chapter 5",
+     "url": "https://regulations.justia.com/states/colorado/700/725/rule-4-ccr-725-1/chapter-5"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "PARTIAL",
+   "existing": "Entries link to a bank line or booking. A tamper-evident audit log exists in the database.",
+   "code": [
+    "packages/engine/migrations/001_foundation.sql",
+    "packages/engine/src/ledger/setup.ts",
+    "packages/engine/migrations/019_rule_builder.sql"
+   ],
+   "missing": "The audit log is written in very few places. Most changes go to a simpler log by name, not user.",
+   "implementation": "Send every financial and settings change through the audit log with user, old value, new value and evidence.",
+   "phase": "5",
+   "tests": [
+    "New: every write action leaves one audit record",
+    "New: altering an old record breaks the chain and is reported"
+   ],
+   "humanCheck": "None."
+  },
+  {
+   "id": "TR-21",
+   "jurisdictions": [
+    "OR",
+    "CO",
+    "AK"
+   ],
+   "topic": "Transfers between owners need written consent",
+   "requirement": "Money can't move between different owners' ledgers without each owner's signed authorisation. Alaska also requires the owner's written permission to move money between one owner's accounts.",
+   "sources": [
+    {
+     "title": "OAR 863-025-0025",
+     "url": "https://www.law.cornell.edu/regulations/oregon/Or-Admin-Code-SS-863-025-0025"
+    },
+    {
+     "title": "12 AAC 64.550",
+     "url": "https://www.law.cornell.edu/regulations/alaska/12-AAC-64.550"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "PARTIAL",
+   "existing": "The live version can draw on a co-owner's balance automatically. Phase 1, in progress, requires a recorded arrangement.",
+   "code": [
+    "packages/engine/src/ledger/trust-month.ts",
+    "packages/engine/migrations/023_phase1_accounting.sql"
+   ],
+   "missing": "Phase 1 is not finished or live. The signed document isn't attached.",
+   "implementation": "Finish Phase 1, then require the signed authorisation as evidence.",
+   "phase": "1 and 5",
+   "tests": [
+    "New: no arrangement, no draw on a co-owner"
+   ],
+   "humanCheck": "Get signed authorisations from co-owners who are paid together."
+  },
+  {
+   "id": "TR-22",
+   "jurisdictions": [
+    "CA"
+   ],
+   "topic": "Who may withdraw",
+   "requirement": "Only the broker or people the broker authorised in writing: a licensed salesperson or broker, or an unlicensed employee covered by a fidelity bond at least equal to the money they can reach.",
+   "sources": [
+    {
+     "title": "10 CCR 2834",
+     "url": "https://www.law.cornell.edu/regulations/california/10-CCR-2834"
+    },
+    {
+     "title": "Cal. Bus. & Prof. Code 10145",
+     "url": "https://california.public.law/codes/business_and_professions_code_section_10145"
+    }
+   ],
+   "kind": "OPERATIONS",
+   "status": "PARTIAL",
+   "existing": "Payments need a named sign-in, with a second approver above $25,000.",
+   "code": [
+    "packages/engine/src/ramp/pay.ts",
+    "packages/engine/migrations/012_controls.sql",
+    "packages/engine/migrations/014_app_users.sql"
+   ],
+   "missing": "No finance roles, written authorisation or bond on file.",
+   "implementation": "Payment roles that require an authorisation on file with an expiry and a bond limit.",
+   "phase": "4",
+   "tests": [
+    "New: a user without a current authorisation can't approve"
+   ],
+   "humanCheck": "Broker's written authorisations and any fidelity bond."
+  },
+  {
+   "id": "TR-23",
+   "jurisdictions": [
+    "OR"
+   ],
+   "topic": "No debit cards on trust accounts",
+   "requirement": "Debit cards may not be used on trust or deposit accounts.",
+   "sources": [
+    {
+     "title": "OAR 863-025-0025",
+     "url": "https://www.law.cornell.edu/regulations/oregon/Or-Admin-Code-SS-863-025-0025"
+    }
+   ],
+   "kind": "BANKING",
+   "status": "NOT_SOFTWARE",
+   "existing": "None.",
+   "code": [],
+   "missing": "Card payments from trust aren't flagged.",
+   "implementation": "Flag any card transaction on a trust account.",
+   "phase": "3",
+   "tests": [
+    "New: a card-type bank line on trust raises a problem"
+   ],
+   "humanCheck": "Turn off cards on the Relay trust account."
+  },
+  {
+   "id": "TR-24",
+   "jurisdictions": [
+    "NC",
+    "CO",
+    "OR"
+   ],
+   "topic": "Owner accounting",
+   "requirement": "Colorado requires reports to each beneficiary, within 30 days of month-end if the agreement is silent. North Carolina requires copies within 10 days of a client's written request.",
+   "sources": [
+    {
+     "title": "21 NCAC 58A .0117 Accounting for trust money",
+     "url": "https://www.law.cornell.edu/regulations/north-carolina/21-N-C-Admin-Code-58A-0117"
+    },
+    {
+     "title": "4 CCR 725-1, Chapter 5",
+     "url": "https://regulations.justia.com/states/colorado/700/725/rule-4-ccr-725-1/chapter-5"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "PARTIAL",
+   "existing": "Owner statements exist and can be marked final.",
+   "code": [
+    "packages/engine/src/reports/statements.ts",
+    "packages/engine/migrations/020_statements.sql"
+   ],
+   "missing": "Final statements can be reopened and changed, and the total comes from the browser.",
+   "implementation": "Frozen, versioned statements calculated on the server, with due dates.",
+   "phase": "2",
+   "tests": [
+    "Exists: packages/engine/test/statements.test.ts",
+    "New: a published statement never changes; a correction makes a new version"
+   ],
+   "humanCheck": "Check reporting dates in the owner agreements."
+  },
+  {
+   "id": "TR-25",
+   "jurisdictions": [
+    "CO"
+   ],
+   "topic": "Markups need prior written consent",
+   "requirement": "Get the owner's written consent before charging a markup, and keep records of what was charged.",
+   "sources": [
+    {
+     "title": "4 CCR 725-1, Chapter 5",
+     "url": "https://regulations.justia.com/states/colorado/700/725/rule-4-ccr-725-1/chapter-5"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "PARTIAL",
+   "existing": "Markups are recorded separately on each owner charge.",
+   "code": [
+    "packages/engine/src/expenses/charges.ts",
+    "packages/engine/migrations/015_expenses.sql"
+   ],
+   "missing": "No consent on file and nothing stops a markup without one.",
+   "implementation": "Require consent on file for the home before a markup can be charged.",
+   "phase": "5",
+   "tests": [
+    "New: a markup without consent is refused"
+   ],
+   "humanCheck": "Check owner agreements for markup consent."
+  },
+  {
+   "id": "TR-26",
+   "jurisdictions": [
+    "NC",
+    "CA",
+    "OR",
+    "CO",
+    "AK",
+    "IL"
+   ],
+   "topic": "Period closing",
+   "requirement": "States require monthly agreement but don't prescribe a software lock. Closing is a control Lumina chose to have.",
+   "sources": [
+    {
+     "title": "21 NCAC 58A .0117 Accounting for trust money",
+     "url": "https://www.law.cornell.edu/regulations/north-carolina/21-N-C-Admin-Code-58A-0117"
+    },
+    {
+     "title": "4 CCR 725-1, Chapter 5",
+     "url": "https://regulations.justia.com/states/colorado/700/725/rule-4-ccr-725-1/chapter-5"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "PARTIAL",
+   "existing": "The database refuses entries in a closed period.",
+   "code": [
+    "packages/engine/migrations/001_foundation.sql",
+    "packages/engine/src/ledger/setup.ts"
+   ],
+   "missing": "Nothing in the app closes a period, and closing doesn't depend on reconciliation.",
+   "implementation": "Close a month only when every trust account is reconciled and approved. Reopening needs a reason and approval.",
+   "phase": "3",
+   "tests": [
+    "New: closing with one unreconciled account is refused"
+   ],
+   "humanCheck": "Choose who can close and reopen."
+  },
+  {
+   "id": "TR-27",
+   "jurisdictions": [
+    "NC",
+    "CA",
+    "OR",
+    "CO",
+    "IL"
+   ],
+   "topic": "Producing records for a regulator",
+   "requirement": "Records must be ready for inspection: without notice in North Carolina, 24 hours in Illinois, five banking days in Oregon.",
+   "sources": [
+    {
+     "title": "21 NCAC 58A .0108 Retention of records",
+     "url": "https://www.law.cornell.edu/regulations/north-carolina/21-N-C-Admin-Code-58A-0108"
+    },
+    {
+     "title": "Cal. Bus. & Prof. Code 10148",
+     "url": "https://law.justia.com/codes/california/code-bpc/division-4/part-1/chapter-3/article-1/section-10148/"
+    },
+    {
+     "title": "OAR 863-025-0035",
+     "url": "https://www.law.cornell.edu/regulations/oregon/Or-Admin-Code-SS-863-025-0035"
+    },
+    {
+     "title": "68 Ill. Adm. Code 1450.755",
+     "url": "https://www.law.cornell.edu/regulations/illinois/Ill-Admin-Code-tit-68-SS-1450.755"
+    },
+    {
+     "title": "4 CCR 725-1, Chapter 5",
+     "url": "https://regulations.justia.com/states/colorado/700/725/rule-4-ccr-725-1/chapter-5"
+    }
+   ],
+   "kind": "SOFTWARE",
+   "status": "MISSING",
+   "existing": "None.",
+   "code": [],
+   "missing": "No audit package.",
+   "implementation": "One export per account and date range: journal, ledgers, reconciliations, statements and exceptions.",
+   "phase": "3",
+   "tests": [
+    "New: the totals in the export match the books to the cent"
+   ],
+   "humanCheck": "Someone reviews the package before it is sent."
+  },
+  {
+   "id": "TR-28",
+   "jurisdictions": [
+    "NC"
+   ],
+   "topic": "Software evaluation form",
+   "requirement": "The Commission publishes a form for brokers to evaluate vacation rental trust software.",
+   "sources": [
+    {
+     "title": "NCREC Broker Software Evaluation Form for Vacation Rentals",
+     "url": "https://www.ncrec.gov/Pdfs/Broker_Software_Evaluation_for_Vacation_Rentals.pdf"
+    }
+   ],
+   "kind": "OPERATIONS",
+   "status": "NOT_SOFTWARE",
+   "existing": "None.",
+   "code": [],
+   "missing": "The form's site refused our reader, so its questions are not mapped yet. This matrix covers the rule behind it.",
+   "implementation": "Map each question to a requirement above once the form can be read.",
+   "phase": "3",
+   "tests": [
+    "New: one test or named reviewer for each question"
+   ],
+   "humanCheck": "The broker completes and signs the evaluation. The form is not a certification."
+  },
+  {
+   "id": "LI-01",
+   "jurisdictions": [
+    "NC"
+   ],
+   "topic": "Licence to hold rent for others",
+   "requirement": "The Commission's bulletin says handling money that belongs to others and negotiating rents need a broker licence.",
+   "sources": [
+    {
+     "title": "NC Real Estate Commission bulletin on unlicensed co-hosts",
+     "url": "https://bulletins.ncrec.gov/what-can-a-co-host-do-without-a-license/"
+    }
+   ],
+   "kind": "LICENSING",
+   "status": "NOT_SOFTWARE",
+   "existing": "None.",
+   "code": [],
+   "missing": "Lumina's licence status isn't on file.",
+   "implementation": "Record licence number, holder, state and expiry, and show homes in states without one.",
+   "phase": "3",
+   "tests": [
+    "New: a managed home in a state without a recorded licence shows as unverified"
+   ],
+   "humanCheck": "Confirm who holds the North Carolina broker licence for Lake Norman."
+  },
+  {
+   "id": "LI-02",
+   "jurisdictions": [
+    "CA"
+   ],
+   "topic": "Short-stay exemption",
+   "requirement": "Arranging stays of 30 days or less, and taking money for them, is exempt from the broker licence. The trust rules bind licensed brokers, and longer stays aren't exempt.",
+   "sources": [
+    {
+     "title": "Cal. Bus. & Prof. Code 10131.01",
+     "url": "https://california.public.law/codes/ca_bus_and_prof_code_section_10131.01"
+    }
+   ],
+   "kind": "LICENSING",
+   "status": "NOT_SOFTWARE",
+   "existing": "Stay length is known for each booking.",
+   "code": [],
+   "missing": "Stays over 30 days aren't flagged.",
+   "implementation": "Flag California stays over 30 days. Apply the California trust rules as the standard either way.",
+   "phase": "3",
+   "tests": [
+    "New: a 31-night stay is flagged and a 30-night stay is not"
+   ],
+   "humanCheck": "Legal view on whether Lumina relies on the exemption or holds a licence."
+  },
+  {
+   "id": "LI-03",
+   "jurisdictions": [
+    "OR"
+   ],
+   "topic": "Property manager licence",
+   "requirement": "Managing rental property for others needs a licence. The hotel and inn exemptions don't mention vacation rentals.",
+   "sources": [
+    {
+     "title": "ORS 696.010, 696.030, 696.241",
+     "url": "https://www.oregonlegislature.gov/bills_laws/ors/ors696.html"
+    }
+   ],
+   "kind": "LICENSING",
+   "status": "NOT_SOFTWARE",
+   "existing": "None.",
+   "code": [],
+   "missing": "Status not on file.",
+   "implementation": "Same licence register.",
+   "phase": "3",
+   "tests": [
+    "Covered by LI-01's test"
+   ],
+   "humanCheck": "Ask the Oregon agency whether Nestucca Bay needs a licensed property manager."
+  },
+  {
+   "id": "LI-04",
+   "jurisdictions": [
+    "CO"
+   ],
+   "topic": "Short stays aren't brokerage",
+   "requirement": "The Commission's position is that a short-term rental is a licence to use property, not brokerage. Rule 5.11 still makes a broker keep such deposits in trust.",
+   "sources": [
+    {
+     "title": "Colorado Commission Position 12",
+     "url": "https://dre.colorado.gov/sites/dre/files/documents/Commission%20Position%2012%20-%20Short%20Term%20Rentals.pdf"
+    },
+    {
+     "title": "4 CCR 725-1, Chapter 5",
+     "url": "https://regulations.justia.com/states/colorado/700/725/rule-4-ccr-725-1/chapter-5"
+    }
+   ],
+   "kind": "LICENSING",
+   "status": "NOT_SOFTWARE",
+   "existing": "None.",
+   "code": [],
+   "missing": "None in software.",
+   "implementation": "Same licence register.",
+   "phase": "3",
+   "tests": [
+    "Covered by LI-01's test"
+   ],
+   "humanCheck": "The Colorado home has no owner linked and appears to be leased by Lumina, so this may not apply. Confirm."
+  },
+  {
+   "id": "LI-05",
+   "jurisdictions": [
+    "AK"
+   ],
+   "topic": "Property management licence",
+   "requirement": "No exemption names short stays. One covers a natural person managing four or fewer residential units for others.",
+   "sources": [
+    {
+     "title": "AS 08.88.900 exemptions",
+     "url": "https://codes.findlaw.com/ak/title-8-business-and-professions/ak-st-sect-08-88-900/"
+    }
+   ],
+   "kind": "LICENSING",
+   "status": "NOT_SOFTWARE",
+   "existing": "None.",
+   "code": [],
+   "missing": "Status not on file.",
+   "implementation": "Same licence register.",
+   "phase": "3",
+   "tests": [
+    "Covered by LI-01's test"
+   ],
+   "humanCheck": "Legal view on whether a company like Lumina can use that exemption."
+  },
+  {
+   "id": "LI-06",
+   "jurisdictions": [
+    "IL"
+   ],
+   "topic": "Co-hosted home",
+   "requirement": "The owner is paid directly, so Lumina holds no trust money there. Rent passed to an owner under a written agreement is outside the escrow definition.",
+   "sources": [
+    {
+     "title": "225 ILCS 454/5-20",
+     "url": "https://ilga.gov/legislation/ilcs/documents/022504540K5-20.htm"
+    },
+    {
+     "title": "68 Ill. Adm. Code 1450.750",
+     "url": "https://www.law.cornell.edu/regulations/illinois/Ill-Admin-Code-tit-68-SS-1450.750"
+    }
+   ],
+   "kind": "LICENSING",
+   "status": "NOT_SOFTWARE",
+   "existing": "The home is set up as co-hosted, with no trust entries.",
+   "code": [
+    "config/lumina-operating-models.json"
+   ],
+   "missing": "None unless Lumina starts holding money there.",
+   "implementation": "Flag any trust deposit for a co-hosted home.",
+   "phase": "3",
+   "tests": [
+    "New: a co-hosted home's money reaching trust raises a problem"
+   ],
+   "humanCheck": "Confirm whether co-hosting for a fee needs a licence."
+  },
+  {
+   "id": "LI-07",
+   "jurisdictions": [
+    "PR"
+   ],
+   "topic": "Broker licence and escrow",
+   "requirement": "The candidate manual describes renting or administering property for others for pay as broker activity, and lists escrow accounts and bonds.",
+   "sources": [
+    {
+     "title": "Puerto Rico Law 10-1994, as described in the licensing candidate manual",
+     "url": "https://docs.pr.gov/files/Estado/Juntas%20Examinadoras/Corredores,%20Vendedores%20y%20Empresas%20de%20Bienes%20Ra%C3%ADces/Otros/ManualAspiranteJun2024.pdf"
+    }
+   ],
+   "kind": "LICENSING",
+   "status": "NOT_SOFTWARE",
+   "existing": "The Puerto Rico homes are co-hosted or excluded, with no trust entries.",
+   "code": [
+    "config/lumina-operating-models.json"
+   ],
+   "missing": "The law's text couldn't be opened, so its escrow rules are not mapped.",
+   "implementation": "Map the law if Lumina ever holds money there.",
+   "phase": "Later",
+   "tests": [
+    "Covered by LI-06's test"
+   ],
+   "humanCheck": "A Puerto Rico lawyer should confirm the current law."
+  }
+ ]
+}

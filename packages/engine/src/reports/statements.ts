@@ -13,7 +13,9 @@ import type { Tx } from "../db/pool.js";
 import { addManualCharge, voidCharge, booksStart } from "../expenses/charges.js";
 import { stayMoney, type StayMoney } from "./owner-money.js";
 import { allocate, applyBps } from "../money/money.js";
-import { postDesiredState, type LineSpec } from "../ledger/posting.js";
+import { postDesiredState, postedStreamLines, type LineSpec } from "../ledger/posting.js";
+import { ADVANCE, ownerAvailable } from "../ledger/owner-guard.js";
+import { openException } from "../identity/registry.js";
 
 export type Section = "CARE" | "CLEANING" | "UPSELL" | "CREDIT" | "CHARGE" | "HELD";
 export const SECTIONS: Record<Section, { label: string; owner: "pays" | "gets" }> = {
@@ -157,6 +159,29 @@ export function commissionAdjustment(stays: StayMoney[], lines: Array<{ section:
 export const STATEMENT_COMMISSION_RULE = "statement-commission@1";
 
 /**
+ * Lowering an earlier reduction takes money back from owners who may have been paid since. What they no longer have is
+ * covered by Lumina as an advance (ledger/owner-guard.ts), not by other owners.
+ */
+async function keepOwnersWhole(tx: Tx, tenantId: string, streamKey: string, desired: LineSpec[]): Promise<LineSpec[]> {
+  const net = new Map<string, LineSpec>();
+  for (const l of await postedStreamLines(tx, tenantId, streamKey)) {
+    if (l.account !== "T2100") continue;
+    const now = desired.filter((d) => d.account === "T2100" && d.partyId === l.partyId).reduce((a, d) => a + d.amountMinor, 0n);
+    const back = now - l.amountMinor; // positive: taken back from this owner
+    if (back > 0n) net.set(l.partyId!, { ...l, amountMinor: back });
+  }
+  const out = [...desired];
+  for (const l of net.values()) {
+    const has = await ownerAvailable(tx, tenantId, l.partyId!, { streamKey: "" });
+    const gap = l.amountMinor - has;
+    if (gap <= 0n) continue;
+    out.push({ book: "TRUST", account: "T2100", amountMinor: -gap, partyId: l.partyId, propertyId: l.propertyId, component: "commission" }, { book: "TRUST", account: "T2300", amountMinor: gap },
+      { book: "OPERATING", account: "O1300", amountMinor: -gap }, { book: "OPERATING", account: "O1500", amountMinor: gap, partyId: l.partyId, component: ADVANCE });
+  }
+  return out;
+}
+
+/**
  * Books the commission reduction for a month the books cover, at a home whose money Lumina holds: the owners are owed
  * more (T2100) and Lumina's share comes down (T2300 / O1300, O4000). Re-running posts only the change.
  */
@@ -181,12 +206,13 @@ export async function postStatementCommission(tx: Tx, tenantId: string, legalEnt
       { book: "OPERATING", account: "O1300", amountMinor: -amount },
       { book: "OPERATING", account: "O4000", amountMinor: amount, propertyId });
   }
+  const streamKey = `statement-commission:${propertyId}:${monthKey}`;
   return postDesiredState(tx, tenantId, {
     legalEntityId, type: "S-1 StatementCommissionAdjusted", naturalDate: on, subjectType: "property", subjectId: propertyId,
     inputs: { month: monthKey, adjustment: adj ? { ...adj, reductionMinor: adj.reductionMinor.toString(), chargesMinor: adj.chargesMinor.toString(), baseMinor: adj.baseMinor.toString(), commissionMinor: adj.commissionMinor.toString() } : null },
     originatingSource: "statements", actor: { kind: "RULE", id: STATEMENT_COMMISSION_RULE }, postingRule: STATEMENT_COMMISSION_RULE,
-    memo: `Commission less owner-paid lines, ${monthKey}`, streamKey: `statement-commission:${propertyId}:${monthKey}`,
-  }, desired);
+    memo: `Commission less owner-paid lines, ${monthKey}`, streamKey,
+  }, await keepOwnersWhole(tx, tenantId, streamKey, desired));
 }
 
 /** Re-books every statement's commission adjustment from the books start on (stays can change after a line is added). */
@@ -195,9 +221,22 @@ export async function postAllStatementCommissions(tx: Tx, tenantId: string, lega
   if (!start) return { skipped: "books not started" };
   const rows = (await tx.query(`SELECT DISTINCT s.property_id, to_char(s.month,'YYYY-MM') AS mk FROM owner_statement s
      WHERE s.tenant_id=$1 AND s.month >= date_trunc('month', $2::date)`, [tenantId, start])).rows;
-  let changed = 0;
-  for (const r of rows) if ((await postStatementCommission(tx, tenantId, legalEntityId, r.property_id, r.mk) as any).status !== "no_change") changed++;
-  return { statements: rows.length, changed };
+  let changed = 0, failed = 0;
+  for (const r of rows) {
+    // One home's problem must not stop the others.
+    await tx.query("SAVEPOINT one_statement");
+    try {
+      if ((await postStatementCommission(tx, tenantId, legalEntityId, r.property_id, r.mk) as any).status !== "no_change") changed++;
+      await tx.query("RELEASE SAVEPOINT one_statement");
+    } catch (e) {
+      if (/^(40001|40P01)$/.test(String((e as any)?.code))) throw e; // a conflict: the whole run is tried again
+      await tx.query("ROLLBACK TO SAVEPOINT one_statement");
+      failed++;
+      await openException(tx, tenantId, { kind: "statement_commission_failed", severity: "HIGH", subjectType: "property", subjectId: r.property_id, propertyId: r.property_id,
+        dedupeKey: `statement-commission:${r.property_id}:${r.mk}`, title: `The ${r.mk} commission adjustment couldn't be posted: ${e instanceof Error ? e.message : String(e)}` });
+    }
+  }
+  return { statements: rows.length, changed, failed };
 }
 
 /** Records who the guest paid for a stay (OWNER = paid the owner directly, LUMINA = came to Lumina), logged on the month's statement. */

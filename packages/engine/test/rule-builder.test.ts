@@ -22,9 +22,9 @@ Account Number: XXXXXX-0000
                                        Lumina Holdings LLC | Dec 1 - Dec 31, 2026
     SUMMARY
     Opening Balance     Closing Balance    Deposits            Withdrawals
-    $1,000.00           $850.00          +$200.00 -$350.00
+    $2,000.00           $1,850.00        +$200.00 -$350.00
       Name                                                         Date               Status                Amount                Balance
-${row("Ace Plumbing 2041", "Dec 20, 2026", "-$100.00", "$850.00")}${row("STRIPE TRANSFER 77", "Dec 8, 2026", "+$200.00", "$950.00")}${row("Ace Plumbing 1187", "Dec 4, 2026", "-$250.00", "$750.00")}`;
+${row("Ace Plumbing 2041", "Dec 20, 2026", "-$100.00", "$1,850.00")}${row("STRIPE TRANSFER 77", "Dec 8, 2026", "+$200.00", "$1,950.00")}${row("Ace Plumbing 1187", "Dec 4, 2026", "-$250.00", "$1,750.00")}`;
 
 let db: pg.Pool; let t: TenantHandles; let home: Awaited<ReturnType<typeof propertyWithOwner>>; let home2: Awaited<ReturnType<typeof propertyWithOwner>>;
 const tx = <T>(fn: (tx: any) => Promise<T>) => withTenant(db, t.tenantId, fn);
@@ -34,6 +34,7 @@ const bal = (code: string) => tx(async (q) => BigInt((await q.query(
   [t.tenantId, code])).rows[0].a));
 const unsorted = () => tx((q) => unsortedTrustLines(q, t.tenantId));
 
+const OWNER2 = 100000n;
 beforeAll(async () => {
   db = await freshDb(); t = await newTenant(db);
   home = await propertyWithOwner(db, t);
@@ -43,7 +44,8 @@ beforeAll(async () => {
     await recordOperatingModel(q, t.tenantId, { propertyId: home2.propertyId, model: "CUSTODIAL", validFrom: "2026-01-01", userName: "test" });
     await recordFinancialAccounts(q, t.tenantId, t.legalEntityId, [{ label: "Trust", last4: "0000", instrument: "CHECKING", purpose: "TRUST", sourceNote: "t", lumina: true }]);
     await setBooksStart(q, t.tenantId, t.legalEntityId, "2026-12-01");
-    await saveOpeningBalances(q, t.tenantId, t.legalEntityId, { trustBankMinor: 100000n, owed: [{ propertyId: home.propertyId, partyId: home.ownerId, amountMinor: 100000n }] }, "test");
+    // The second owner has money of their own to be charged against: an owner's balance never goes below zero.
+    await saveOpeningBalances(q, t.tenantId, t.legalEntityId, { trustBankMinor: 100000n + OWNER2, owed: [{ propertyId: home.propertyId, partyId: home.ownerId, amountMinor: 100000n }, { propertyId: home2.propertyId, partyId: home2.ownerId, amountMinor: OWNER2 }] }, "test");
   });
   await importRelayStatement(db, t.tenantId, parseRelayStatement(DEC), { fileName: "dec.pdf" });
   await post();
@@ -64,7 +66,7 @@ describe("rules people build themselves", () => {
     expect(r.fits).toBe(1);
     await post();
     expect(await owed(home.ownerId)).toBe(100000n - 12500n);
-    expect(await owed(home2.ownerId)).toBe(-12500n);
+    expect(await owed(home2.ownerId)).toBe(OWNER2 - 12500n);
     expect((await unsorted()).map((l: any) => l.description)).toEqual(["Ace Plumbing 2041"]);
     await expect(tx((q) => saveRule(q, t.tenantId, { matchMode: "CONTAINS", matchText: "plumbing", treatment: "HOME_EXPENSE",
       splits: [{ propertyId: home.propertyId, bps: 5000 }, { propertyId: home2.propertyId, bps: 4000 }] }, "x"))).rejects.toThrow(/100%/);
@@ -76,7 +78,7 @@ describe("rules people build themselves", () => {
     expect(edited.fits).toBe(2);
     await post();
     expect(await owed(home.ownerId)).toBe(100000n);
-    expect(await owed(home2.ownerId)).toBe(-35000n);
+    expect(await owed(home2.ownerId)).toBe(OWNER2 - 35000n);
     let rules = await tx((q) => listRules(q, t.tenantId, { includeOff: true }));
     expect(rules.map((r: any) => r.id)).toEqual([edited.id]); // the replaced version isn't listed
     await tx((q) => retireRule(q, t.tenantId, edited.id, "Ramya"));
@@ -97,11 +99,12 @@ describe("rules people build themselves", () => {
       splits: [{ propertyId: home.propertyId, amountMinor: "20000" }, { propertyId: home2.propertyId, amountMinor: "5000" }] }));
     await post();
     expect(await owed(home.ownerId)).toBe(80000n);
-    expect(await owed(home2.ownerId)).toBe(-5000n);
+    expect(await owed(home2.ownerId)).toBe(OWNER2 - 5000n);
     await tx((q) => undoBankLine(q, t.tenantId, line.id, "Shariann"));
     await post();
     expect(await owed(home.ownerId)).toBe(100000n);
     expect((await unsorted()).length).toBe(2);
-    expect((await tx((q) => checkInvariants(q, t.tenantId))).length).toBe(0);
+    // $350 has left trust and only $200 came in unsorted: until someone says what the bills were, the books are flagged as short.
+    expect((await tx((q) => checkInvariants(q, t.tenantId))).map((v: any) => [v.invariant, BigInt(v.detail.balance)])).toEqual([["trust_suspense_not_debit", 15000n]]);
   });
 });

@@ -13,7 +13,7 @@ import { syncPlaidItem } from "../plaid/sync.js";
 import { withTenant } from "../db/pool.js";
 import { ownerBillingCheck } from "../expenses/billing-check.js";
 import { applyLuminaSetupOnce, moveLuminaBooksStartOnce, applyStatementMethodsOnce } from "./lumina-setup.js";
-import { postTrustFromBank } from "../ledger/trust-month.js";
+import { rematchAndPostTrust } from "../bank/trust-upload.js";
 import { applySeedFilesOnce } from "./seed-files.js";
 import { postAllStatementCommissions } from "../reports/statements.js";
 import { RampPayClient } from "../ramp/pay.js";
@@ -67,10 +67,7 @@ export async function runDailyJob(db: pg.Pool, now = new Date(), opts: { guestyL
     const le = await withTenant(db, t.tenantId, async (tx) => (await tx.query("SELECT id FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t.tenantId])).rows[0].id);
     return refreshSentPayments(db, t.tenantId, le, new RampPayClient(ramp), now.toISOString().slice(0, 10));
   });
-  await step("trust books", () => withTenant(db, t.tenantId, async (tx) => {
-    const le = (await tx.query("SELECT id FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t.tenantId])).rows[0].id;
-    return postTrustFromBank(tx, t.tenantId, le, { today: now.toISOString().slice(0, 10) });
-  }));
+  await step("trust books", () => rematchAndPostTrust(db, t.tenantId, { today: now.toISOString().slice(0, 10) }));
   await step("statement commission", () => withTenant(db, t.tenantId, async (tx) => {
     const le = (await tx.query("SELECT id FROM legal_entity WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [t.tenantId])).rows[0].id;
     return postAllStatementCommissions(tx, t.tenantId, le);

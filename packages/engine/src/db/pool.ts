@@ -40,7 +40,9 @@ export async function withTenant<T>(
     } catch (err: any) {
       await client.query("ROLLBACK").catch(() => {});
       // 40001 serialization_failure / 40P01 deadlock: safe to retry, all writes are idempotent.
-      if ((err?.code === "40001" || err?.code === "40P01") && attempt < 5) continue;
+      // The same goes for two writers racing to post the same event: the second one finds it posted on the next try.
+      const raced = err?.code === "23505" && err?.constraint === "business_event_tenant_id_idempotency_key_key";
+      if ((err?.code === "40001" || err?.code === "40P01" || raced) && attempt < 5) continue;
       throw err;
     } finally {
       client.release();
